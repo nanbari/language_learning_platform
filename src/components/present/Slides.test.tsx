@@ -62,3 +62,18 @@ describe("SlideView — jeux du cours en direct", () => {
     expect(onPick).not.toHaveBeenCalled();
   });
 });
+
+describe("SlideView — leçon illustrée courte", () => {
+  const words = [1, 2, 3].map((n) => ({ id: `m${n}`, imageUrl: `https://media.example/${n}.jpg`, ...(n === 2 && { arabic: "يَقْرَأُ" }) }));
+  const slide: Slide = { kind: "gallery", words, color: "#000" };
+
+  it("les images apparaissent l'une après l'autre, à leur place", () => {
+    const { container, rerender } = render(<SlideView slide={slide} step={0} />);
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    rerender(<SlideView slide={slide} step={1} />);
+    expect(container.querySelectorAll("img")).toHaveLength(2);
+    expect(screen.getByText("يَقْرَأُ")).toBeInTheDocument();
+    rerender(<SlideView slide={slide} step={2} />);
+    expect(container.querySelectorAll("img")).toHaveLength(3);
+  });
+});

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildLessonDeck, lessonParts, type LettersBlock } from "@/lib/liveDeck";
+import { stepsFor } from "@/lib/presentation";
 
 /** Générateur déterministe pour des decks reproductibles. */
 function seeded(seed = 1) {
@@ -80,5 +81,25 @@ describe("vidéos de la leçon", () => {
   it("une leçon faite seulement d'une vidéo a un diaporama", () => {
     const deck = buildLessonDeck(lessonParts("t", [video("https://media.example/salam.mp4")], "#000"), seeded());
     expect(deck.map((s) => s.kind)).toEqual(["lessonVideo"]);
+  });
+});
+
+describe("leçon illustrée courte", () => {
+  const quiz = (n: number) => ({ id: `q${n}`, type: "exercise", exercise: { type: "quiz", options: [{ id: "a", text: "", imageDataUrl: image(100 + n) }, { id: "b", text: "", imageDataUrl: image(200 + n) }] } });
+
+  it("ses images tiennent sur un seul écran, côte à côte, une étape par image", () => {
+    const intro = { id: "s0", type: "slideshow", slides: [{ id: "intro", imageDataUrl: image(1), text: "" }] };
+    const parts = lessonParts("t", [intro, slideshow([image(2), image(3), image(4)]), quiz(1)], "#000");
+    const deck = buildLessonDeck(parts, seeded());
+    const gallery = deck.find((s) => s.kind === "gallery");
+    expect(gallery?.kind === "gallery" && gallery.words.map((w) => w.imageUrl)).toEqual([image(2), image(3), image(4)]);
+    expect(gallery && stepsFor(gallery)).toBe(2);
+    const shown = deck.flatMap((s) => (s.kind === "flashcard" ? [s.word.imageUrl] : s.kind === "gallery" ? s.words.map((w) => w.imageUrl) : []));
+    expect(shown.slice(0, 4)).toEqual([image(1), image(2), image(3), image(4)]);
+  });
+
+  it("une image seule, ou plus de quatre, gardent chacune leur écran", () => {
+    const deck = buildLessonDeck(lessonParts("t", [slideshow([image(1), image(4), image(2), image(5), image(3)])], "#000"), seeded());
+    expect(deck.some((s) => s.kind === "gallery")).toBe(false);
   });
 });

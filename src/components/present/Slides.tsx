@@ -438,6 +438,37 @@ function FlashcardSlide({ slide, step }: { slide: Extract<Slide, { kind: "flashc
   );
 }
 
+/** Images d'une courte leçon illustrée, côte à côte : chaque étape fait apparaître la suivante, à sa place. */
+function GallerySlide({ slide, step }: { slide: Extract<Slide, { kind: "gallery" }>; step: number }) {
+  const size = slide.words.length >= 4 ? "min(21vw,34vmin)" : slide.words.length === 3 ? "min(28vw,42vmin)" : "min(40vw,52vmin)";
+  return (
+    <div className="flex flex-wrap items-start justify-center gap-[3vmin]">
+      {slide.words.map((word, i) => (
+        <div key={word.id} className="flex flex-col items-center" style={{ width: size }}>
+          {i <= step ? (
+            <motion.div
+              initial={{ scale: 0.6, opacity: 0, y: 30 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              transition={{ type: "spring", stiffness: 160, damping: 14 }}
+              className="ms-stage-card flex aspect-square w-full items-center justify-center overflow-hidden"
+            >
+              <span className="leading-none" style={{ fontSize: `calc(${size} * 0.86)` }}><WordPicture word={word} /></span>
+            </motion.div>
+          ) : (
+            // Place réservée : les images déjà là ne bougent pas quand la suivante arrive.
+            <div className="aspect-square w-full" aria-hidden="true" />
+          )}
+          {i <= step && word.arabic && (
+            <p className="mt-[1.5vmin] text-center text-[7vmin] leading-tight font-black" style={{ ...wordFont(word.arabic), color: slide.color }}>
+              {word.arabic}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Animation d'un mot : vidéo muette en boucle, dans un cadre de la couleur de la leçon. */
 function VideoSlide({ slide }: { slide: Extract<Slide, { kind: "video" }> }) {
   return (
@@ -766,6 +797,7 @@ export function SlideView({ slide, step, game, video }: { slide: Slide; step: nu
     case "findInWord": return <FindInWordSlide slide={slide} game={game} />;
     case "completeWord": return <CompleteWordSlide slide={slide} game={game} />;
     case "flashcard": return <FlashcardSlide slide={slide} step={step} />;
+    case "gallery": return <GallerySlide slide={slide} step={step} />;
     case "video": return <VideoSlide slide={slide} />;
     case "lessonVideo": return <LessonVideoSlide slide={slide} control={video} />;
     case "blur": return <BlurSlide slide={slide} step={step} />;

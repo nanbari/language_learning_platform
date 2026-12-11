@@ -56,10 +56,27 @@ describe("PATCH /api/lessons — enregistrement atomique (DATA-04)", () => {
     expect(db.rows("lessons")[0]!.title).toBe("Fruits écrasés");
   });
 
-  it("le diaporama enregistré (exercises.live) survit à un enregistrement de blocs", async () => {
+  it("le diaporama suit la leçon : construit à l'enregistrement, inchangé si le contenu ne change pas", async () => {
+    const images = [1, 2, 3, 4].map((n) => ({ id: `m${n}`, imageDataUrl: `${BASE}/media/${n}.webp` }));
+    const blocks = [{ id: "b", type: "slideshow", slides: images }];
+    const res = await patch({ id: LESSON, exercises: { blocks }, version: 3 });
+    expect(res.status).toBe(200);
+    const body = (await json(res)) as unknown as { live_stale: boolean | null; exercises: { live?: { key: string } } };
+    const live = (db.rows("lessons")[0]!.exercises as { live?: { key: string; createdAt: string; slides: { kind: string }[] } }).live!;
+    expect(live.slides.map((s) => s.kind)).toContain("gallery");
+    expect(body.exercises.live?.key).toBe(live.key);
+    expect(body.live_stale).toBe(false);
+
+    // Même contenu réenregistré : le diaporama (et ses tirages au sort) est gardé tel quel.
+    expect((await patch({ id: LESSON, exercises: { blocks }, version: 4 })).status).toBe(200);
+    expect((db.rows("lessons")[0]!.exercises as { live?: unknown }).live).toEqual(live);
+  });
+
+  it("une leçon qui n'a plus de quoi faire un diaporama perd l'ancien", async () => {
     const res = await patch({ id: LESSON, exercises: { blocks: [{ type: "text" }] }, version: 3 });
     expect(res.status).toBe(200);
-    expect((db.rows("lessons")[0]!.exercises as { live?: unknown }).live).toEqual({ slides: [] });
+    expect((db.rows("lessons")[0]!.exercises as { live?: unknown }).live).toBeUndefined();
+    expect(db.rows("lessons")[0]!.version).toBe(4);
   });
 
   it("avant la migration (colonne version absente) : enregistrement sans contrôle, signalé une fois", async () => {

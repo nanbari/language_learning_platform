@@ -66,7 +66,6 @@ function CreateLessonPageInner() {
   /** Version de la leçon telle qu'ouverte ; null = inconnue (avant la migration) ou écrasement demandé. */
   const [version,   setVersion]   = useState<number | null>(null);
   const [conflict,  setConflict]  = useState(false);
-  const [deckState, setDeckState] = useState<"idle" | "sending" | "saved" | "uptodate">("idle");
   /** Le diaporama ne correspond plus à la leçon enregistrée (calculé par le serveur, relu après chaque enregistrement). */
   const [liveStale, setLiveStale] = useState<boolean | null>(null);
 
@@ -76,7 +75,7 @@ function CreateLessonPageInner() {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const dirty = rev !== savedRev;
   const revRef = useRef(0);
-  const touch = () => { revRef.current += 1; setRev(revRef.current); setDeckState("idle"); };
+  const touch = () => { revRef.current += 1; setRev(revRef.current); };
   const setBlocks: typeof setBlocksRaw = (v) => { setBlocksRaw(v); touch(); };
   const setTitle = (v: string) => { setTitleRaw(v); touch(); };
   const setClassId = (v: string) => { setClassIdRaw(v); touch(); };
@@ -262,11 +261,9 @@ function CreateLessonPageInner() {
         justCreated.current = id;
         router.replace(`/teacher/create?edit=${id}`);
       }
-      // Le serveur sait si le diaporama correspond encore à la leçon enregistrée : on le relit plutôt que de le deviner.
-      if (live) {
-        const fresh = await fetchLesson(id).catch(() => null);
-        if (fresh) { setLive(fresh.live); setLiveStale(fresh.liveStale); }
-      }
+      // Le serveur refait le diaporama à chaque enregistrement : la réponse le donne, à jour.
+      setLive(saved.live);
+      setLiveStale(saved.liveStale);
       return id;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -282,29 +279,6 @@ function CreateLessonPageInner() {
   };
 
   const handleSave = () => { void persist(); };
-
-  /** Enregistre la leçon, puis construit et enregistre son diaporama du cours en direct. */
-  const createDeck = async () => {
-    const id = await persist();
-    if (!id) return;
-    setDeckState("sending");
-    try {
-      const res = await fetch("/api/live-deck", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lessonId: id }),
-      });
-      const data = await res.json().catch(() => null) as { deck?: SavedDeck; changed?: boolean; error?: string } | null;
-      if (!res.ok || !data?.deck) throw new Error(data?.error ?? `Erreur serveur (${res.status})`);
-      setLive(data.deck);
-      // Il vient d'être construit depuis la leçon qui vient d'être enregistrée : il est à jour.
-      setLiveStale(false);
-      setDeckState(data.changed ? "saved" : "uptodate");
-    } catch (err) {
-      setError(`Le diaporama n'a pas pu être créé : ${(err as Error).message}.`);
-      setDeckState("idle");
-    }
-  };
 
   // Ctrl/Cmd + S : enregistrer, comme dans un traitement de texte.
   const saveRef = useRef(handleSave);
@@ -407,42 +381,27 @@ function CreateLessonPageInner() {
             <h3 id={`${ids}-deck`} className="font-semibold">Diaporama du cours en direct</h3>
             <p className="mt-1 max-w-[62ch] text-sm leading-5 text-ms-muted">
               Le cours en direct projette ce diaporama, pas la leçon elle-même : il reprend les lettres du bloc « Lettres », les images
-              des leçons illustrées et les vidéos, dans l&apos;ordre de la leçon. Les élèves, eux, voient la leçon dès qu&apos;elle est enregistrée.
+              des leçons illustrées et les vidéos, dans l&apos;ordre de la leçon. Il se met à jour tout seul à chaque enregistrement de la leçon.
             </p>
           </div>
         </div>
         <div aria-live="polite" className="flex flex-col gap-2 text-sm">
-          {deck.kind === "none" && <StatusPill state="neutral">Pas de diaporama</StatusPill>}
-          {deck.kind === "fresh" && (
+          {deck.kind === "none" && (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <StatusPill state="success" icon={Check}>Diaporama à jour</StatusPill>
-              <span className="text-ms-muted">créé le {deckCreatedAt} · {live!.slides.length} écrans</span>
+              <StatusPill state="neutral">Pas de diaporama</StatusPill>
+              <span className="text-ms-muted">il faut un bloc « Lettres » complet, au moins 4 images ou une vidéo</span>
             </p>
           )}
-          {deck.kind === "stale" && (
+          {deck.kind !== "none" && (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <StatusPill state="review">Diaporama à mettre à jour</StatusPill>
-              <span className="text-ms-muted">la leçon a changé depuis sa création, le {deckCreatedAt}</span>
+              <StatusPill state={deck.kind === "stale" ? "review" : "success"} icon={deck.kind === "stale" ? undefined : Check}>
+                {deck.kind === "stale" ? "Diaporama en cours de mise à jour" : "Diaporama à jour"}
+              </StatusPill>
+              <span className="text-ms-muted">{deck.kind === "stale" ? "il sera refait au prochain enregistrement" : `mis à jour le ${deckCreatedAt} · ${live!.slides.length} écrans`}</span>
             </p>
           )}
-          {deck.kind === "unknown" && (
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <StatusPill state="neutral">Diaporama créé</StatusPill>
-              <span className="text-ms-muted">le {deckCreatedAt} · {live!.slides.length} écrans</span>
-            </p>
-          )}
-          {deckState === "uptodate" && <p className="text-ms-slate-ink">Le diaporama correspondait déjà au contenu enregistré : rien à refaire.</p>}
-          {deckState === "saved" && <p className="text-ms-slate-ink">Le diaporama est enregistré ; vous le retrouvez dans « Cours en direct ».</p>}
-          {dirty && live && (
-            <p className="text-ms-muted">Les modifications en cours ne sont pas encore enregistrées : le bouton enregistre la leçon avant de refaire le diaporama.</p>
-          )}
+          {dirty && <p className="text-ms-muted">Enregistrez la leçon : le diaporama suivra vos modifications.</p>}
         </div>
-        <Button variant={deck.kind === "stale" ? "primary" : "secondary"} onClick={() => void createDeck()} disabled={saving || deckState === "sending"} className="self-start">
-          <Presentation size={18} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          {deckState === "sending" ? "Création du diaporama…"
-            : deck.kind === "none" ? (dirty || !editId ? "Enregistrer et créer le diaporama" : "Créer le diaporama")
-            : (dirty ? "Enregistrer et mettre à jour le diaporama" : "Mettre à jour le diaporama")}
-        </Button>
       </section>
     </div>
   );

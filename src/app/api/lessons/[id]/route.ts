@@ -29,6 +29,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { data, error } = await supabaseAdmin().from("lessons").select("*").eq("id", id).maybeSingle();
   if (error) return serverError("/api/lessons/:id error", error);
   if (!data) return notFound();
-  const [row] = await withLiveStale([data as { id: string; title: string; exercises: unknown }]);
+  const [row] = await withLiveStale([data as { id: string; title: string; exercises: unknown }], { refresh: isStaff(auth.user) });
   return NextResponse.json(row);
 }

@@ -335,9 +335,9 @@ describe("lessonVocabWords", () => {
       { type: "slideshow", slides: [{ id: "s7", imageDataUrl: img(7), text: "chien" }] },
     ]);
     expect(words).toEqual([
-      { id: "s1", arabic: "قِطّ", imageUrl: img(1), group: "bloc-1" },
-      { id: "s2", imageUrl: img(2), group: "bloc-1" },
-      { id: "s7", arabic: "chien", imageUrl: img(7), group: "bloc-3" },
+      { id: "s1", arabic: "قِطّ", imageUrl: img(1), group: "bloc-1", series: "bloc-1" },
+      { id: "s2", imageUrl: img(2), group: "bloc-1", series: "bloc-1" },
+      { id: "s7", arabic: "chien", imageUrl: img(7), group: "bloc-3", series: "bloc-3" },
     ]);
   });
 
@@ -356,7 +356,7 @@ describe("lessonVocabWords", () => {
       { id: "q3", type: "exercise", exercise: { type: "quiz", answerMode: "text", options: [{ id: "a", imageDataUrl: img(5), text: "x" }] } },
     ]);
     expect(words).toEqual([
-      { id: "s1", arabic: "جَزَر", imageUrl: img(1), group: "bloc-0" },
+      { id: "s1", arabic: "جَزَر", imageUrl: img(1), group: "bloc-0", series: "bloc-0" },
       { id: "q1-a", imageUrl: img(2), group: "bloc-1" },
       { id: "q1-c", imageUrl: img(3), group: "bloc-1" },
       { id: "q2-a", arabic: "طَمَاطِم", imageUrl: img(4), group: "bloc-2" },

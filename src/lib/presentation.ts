@@ -32,6 +32,8 @@ export type Slide =
    */
   | { kind: "completeWord"; letter: ArabicLetter; word: LetterWord; position: LetterPosition; choices: FormChoice[] }
   | { kind: "flashcard"; word: VocabWord; color: string }
+  /** Les images d'une courte leçon illustrée, côte à côte, apparaissant l'une après l'autre. */
+  | { kind: "gallery"; words: VocabWord[]; color: string }
   /**
    * Animation d'un mot (vidéo muette en boucle), jouée après sa carte ; le commentaire est pour l'enseignant.
    * Les nouveaux diaporamas n'en ont plus : seuls ceux déjà enregistrés peuvent en contenir.
@@ -64,6 +66,8 @@ export interface VocabWord {
   rank?: number;
   /** Le bloc de la leçon d'où vient l'image : un QCM en images ne mélange pas les images de blocs différents. */
   group?: string;
+  /** L'image vient d'une leçon illustrée (bloc « diaporama ») : ses images peuvent s'afficher ensemble, côte à côte. */
+  series?: string;
 }
 
 /** Une animation d'un ancien diaporama : le fichier vidéo et, pour l'enseignant, ce qu'elle montre. */
@@ -187,6 +191,8 @@ export function stepsFor(slide: Slide): number {
     case "forms": return 3;
     // Une carte sans mot écrit ne se retourne pas.
     case "flashcard": return slide.word.arabic ? 1 : 0;
+    // La première image est là d'emblée ; chaque étape fait apparaître la suivante.
+    case "gallery": return slide.words.length - 1;
     case "blur": return 3;
     case "missing": return 2;
     default: return 0;
@@ -388,19 +394,19 @@ export function buildLetterDeck(
 export function lessonVocabWords(blocks: readonly unknown[]): VocabWord[] {
   const words: VocabWord[] = [];
   const seen = new Set<string>();
-  const add = (group: string, id: string | undefined, rawText: string | undefined, rawUrl: string | undefined) => {
+  const add = (group: string, id: string | undefined, rawText: string | undefined, rawUrl: string | undefined, series?: string) => {
     const text = rawText?.trim() ?? "";
     const imageUrl = publicUrl(rawUrl);
     if (!imageUrl || text.length > MAX_WORD_LENGTH) return;
     if (seen.has(imageUrl) || (text && seen.has(text))) return;
     seen.add(imageUrl);
     if (text) seen.add(text);
-    words.push({ id: id ?? `mot-${words.length}`, ...(text && { arabic: text }), imageUrl, group });
+    words.push({ id: id ?? `mot-${words.length}`, ...(text && { arabic: text }), imageUrl, group, ...(series && { series }) });
   };
   (blocks as ({ id?: string; type?: string; slides?: { id?: string; imageDataUrl?: string; text?: string }[] } & RawQuizBlock)[]).forEach((block, at) => {
     const group = `bloc-${at}`;
     if (block?.type === "slideshow") {
-      for (const slide of block.slides ?? []) add(group, slide.id, slide.text, slide.imageDataUrl);
+      for (const slide of block.slides ?? []) add(group, slide.id, slide.text, slide.imageDataUrl, group);
     }
     const quiz = block?.exercise;
     if (block?.type === "exercise" && quiz?.type === "quiz" && quiz.answerMode !== "text") {
@@ -504,10 +510,7 @@ export function buildVocabDeck(
   const words = cover ? [cover, ...ranked, ...others].slice(0, wordCount) : [];
   // Écran d'accueil pendant que les élèves se connectent : le titre de la leçon
   // n'y est écrit que s'il est en arabe (aucun texte français à l'écran).
-  const deck: Slide[] = [
-    { kind: "title", title, arabic: arabicTitle(title), color },
-    ...words.map((word): Slide => ({ kind: "flashcard", word, color })),
-  ];
+  const deck: Slide[] = [{ kind: "title", title, arabic: arabicTitle(title), color }, ...presentWords(words, color)];
 
   // Chaque QCM prend la place de son image dans la présentation : tout le
   // premier bloc, puis le suivant. Un QCM de l'enseignant sans image présentée
@@ -535,6 +538,29 @@ export function buildVocabDeck(
 
   deck.push({ kind: "bravo" });
   return deck;
+}
+
+/** Au plus autant d'images côte à côte sur un écran : au-delà, chacune a son écran. */
+export const MAX_GALLERY_WORDS = 4;
+
+/**
+ * Les écrans de présentation des mots, dans leur ordre : une courte leçon
+ * illustrée (2 à {@link MAX_GALLERY_WORDS} images à la suite) tient sur un seul
+ * écran, ses images côte à côte ; les autres mots ont chacun leur carte.
+ */
+function presentWords(words: readonly VocabWord[], color: string): Slide[] {
+  const slides: Slide[] = [];
+  for (let i = 0; i < words.length;) {
+    const series = words[i].series;
+    let end = i + 1;
+    while (series && end < words.length && words[end].series === series) end++;
+    const run = words.slice(i, end);
+    const whole = !!series && words.filter((w) => w.series === series).length === run.length;
+    if (whole && run.length >= 2 && run.length <= MAX_GALLERY_WORDS) slides.push({ kind: "gallery", words: run, color });
+    else slides.push(...run.map((word): Slide => ({ kind: "flashcard", word, color })));
+    i = end;
+  }
+  return slides;
 }
 
 /**

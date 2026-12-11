@@ -112,7 +112,7 @@ function deckKinds(deck: readonly Slide[]): RuleKind[] {
   const kinds: RuleKind[] = [];
   if (deck.some((s) => s.kind === "forms")) kinds.push("advanced");
   else if (deck.some((s) => s.kind === "letter")) kinds.push("beginner");
-  if (deck.some((s) => s.kind === "flashcard" || s.kind === "qcm" || s.kind === "quiz")) kinds.push("vocab");
+  if (deck.some((s) => s.kind === "flashcard" || s.kind === "gallery" || s.kind === "qcm" || s.kind === "quiz")) kinds.push("vocab");
   return kinds;
 }
 
@@ -164,7 +164,7 @@ function Setup({ onStart }: { onStart: (session: LiveSessionInfo) => void }) {
   const { user, isAdmin, handleLogout } = useTeacherSession();
   // Depuis l'espace d'une classe ou d'une leçon : ?class= et ?lesson= préselectionnent, si l'id existe bien.
   const searchParams = useSearchParams();
-  // Diaporamas enregistrés : ceux des leçons dont le diaporama a été créé depuis l'éditeur.
+  // Diaporamas enregistrés : ceux des leçons qui ont de quoi en faire un (refaits par le serveur si besoin).
   const [lessons, setLessons] = useState<SavedLesson[] | null>(null);
   const [lessonsError, setLessonsError] = useState(false);
   const [lessonsTry, setLessonsTry] = useState(0);
@@ -234,7 +234,7 @@ function Setup({ onStart }: { onStart: (session: LiveSessionInfo) => void }) {
           <fieldset className="min-w-0 space-y-4">
             <legend id="choix-lecon" className="text-xl leading-7 font-semibold">Diaporama</legend>
             <p id="choix-lecon-aide" className="text-sm text-ms-muted max-w-[62ch]">
-              Chaque diaporama est créé depuis l&apos;éditeur de sa leçon : mêmes lettres, mêmes images, mêmes vidéos, dans le même ordre.
+              Chaque diaporama est tiré de sa leçon et se met à jour tout seul quand elle est enregistrée : mêmes lettres, mêmes images, mêmes vidéos, dans le même ordre.
               Le cours projette le diaporama ; les élèves, eux, retrouvent la leçon dans leur espace.
             </p>
             {ordered === null ? (
@@ -250,7 +250,7 @@ function Setup({ onStart }: { onStart: (session: LiveSessionInfo) => void }) {
               <div className="rounded-xl bg-ms-surface-muted">
                 <EmptyState
                   title="Aucun diaporama enregistré"
-                  text="Ouvrez une leçon dans l'éditeur, puis cliquez sur « Créer le diaporama » dans ses informations."
+                  text="Une leçon a un diaporama dès qu'elle contient un bloc « Lettres » complet, au moins 4 images ou une vidéo."
                   action={<ButtonLink href="/teacher/create" variant="primary" accent="blush">Créer une leçon</ButtonLink>}
                 />
               </div>

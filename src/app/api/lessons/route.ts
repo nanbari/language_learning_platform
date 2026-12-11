@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/server/supabase";
 import { isStaff, type SessionUser } from "@/server/auth";
 import { ownedClass, studentClassIds } from "@/server/classAccess";
 import { withLiveStale } from "@/server/lessonLiveStale";
+import { refreshLessonDeck } from "@/server/lessonDeck";
 import { currentUser } from "@/server/session";
 import { isMissingColumn, serverError, warnOnce } from "@/server/errors";
 import { collectMediaUrls, deleteObjects } from "@/server/r2";
@@ -52,7 +53,8 @@ export async function GET(req: NextRequest) {
   const { data, error } = await query;
   if (error) return serverError("/api/lessons error", error);
 
-  return NextResponse.json(await withLiveStale((data ?? []) as { id: string; title: string; exercises: unknown }[]));
+  // L'équipe voit des diaporamas à jour : ceux en retard sont refaits avant la réponse.
+  return NextResponse.json(await withLiveStale((data ?? []) as { id: string; title: string; exercises: unknown }[], { refresh: isStaff(session) }));
 }
 
 export async function POST(req: NextRequest) {
@@ -77,7 +79,9 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) return serverError("/api/lessons error", error);
-  return NextResponse.json(data, { status: 201 });
+  // Le diaporama du cours en direct suit la leçon : il est construit dès l'enregistrement.
+  const live = await refreshLessonDeck(data.id);
+  return NextResponse.json(withDeck(data, live), { status: 201 });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -129,7 +133,16 @@ export async function PATCH(req: NextRequest) {
     }
     return NextResponse.json({ error: "Leçon introuvable" }, { status: 404 });
   }
-  return NextResponse.json(data[0]);
+  // Le diaporama suit la leçon : refait si son contenu (ou son titre) a changé, inchangé sinon.
+  const live = await refreshLessonDeck(data[0].id);
+  return NextResponse.json(withDeck(data[0], live));
+}
+
+/** La ligne enregistrée, avec le diaporama tel qu'il est maintenant (à jour par construction). */
+function withDeck<T extends { exercises?: unknown }>(row: T, live: unknown) {
+  const { live: _old, ...exercises } = (row.exercises ?? {}) as { live?: unknown };
+  void _old;
+  return { ...row, exercises: live ? { ...exercises, live } : exercises, live_stale: live ? false : null };
 }
 
 export async function DELETE(req: NextRequest) {
