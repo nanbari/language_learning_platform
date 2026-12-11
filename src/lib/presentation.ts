@@ -423,7 +423,7 @@ function publicUrl(url: string | undefined): string | undefined {
 }
 
 /** Le titre d'une leçon n'est écrit à l'écran que s'il est en arabe (aucun texte français). */
-function arabicTitle(title: string): string | undefined {
+export function arabicTitle(title: string): string | undefined {
   return /[\u0600-\u06FF]/.test(title) ? title : undefined;
 }
 
@@ -548,7 +548,7 @@ export const MAX_GALLERY_WORDS = 4;
  * illustrée (2 à {@link MAX_GALLERY_WORDS} images à la suite) tient sur un seul
  * écran, ses images côte à côte ; les autres mots ont chacun leur carte.
  */
-function presentWords(words: readonly VocabWord[], color: string): Slide[] {
+export function presentWords(words: readonly VocabWord[], color: string): Slide[] {
   const slides: Slide[] = [];
   for (let i = 0; i < words.length;) {
     const series = words[i].series;

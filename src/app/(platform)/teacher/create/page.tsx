@@ -380,8 +380,8 @@ function CreateLessonPageInner() {
           <div className="min-w-0">
             <h3 id={`${ids}-deck`} className="font-semibold">Diaporama du cours en direct</h3>
             <p className="mt-1 max-w-[62ch] text-sm leading-5 text-ms-muted">
-              Le cours en direct projette ce diaporama, pas la leçon elle-même : il reprend les lettres du bloc « Lettres », les images
-              des leçons illustrées et les vidéos, dans l&apos;ordre de la leçon. Il se met à jour tout seul à chaque enregistrement de la leçon.
+              Le cours en direct projette ce diaporama, pas la leçon elle-même : il reprend chaque activité de la leçon (lettres, images,
+              quiz et vidéos), à sa place et une seule fois. Il se met à jour tout seul à chaque enregistrement de la leçon.
             </p>
           </div>
         </div>
@@ -389,7 +389,7 @@ function CreateLessonPageInner() {
           {deck.kind === "none" && (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <StatusPill state="neutral">Pas de diaporama</StatusPill>
-              <span className="text-ms-muted">il faut un bloc « Lettres » complet, au moins 4 images ou une vidéo</span>
+              <span className="text-ms-muted">il faut au moins une image, un quiz, une vidéo ou un bloc « Lettres » complet</span>
             </p>
           )}
           {deck.kind !== "none" && (

@@ -1,15 +1,16 @@
 /**
- * D'une leçon d'enseignant à son diaporama de cours en direct : les parties
- * de la leçon (lettres, vocabulaire, vidéos) dans l'ordre de ses blocs, les
- * lettres du jour, puis les images dans l'ordre de la leçon.
+ * D'une leçon d'enseignant à son diaporama de cours en direct : chaque bloc
+ * de la leçon, à sa place et une seule fois — les lettres du bloc « Lettres »,
+ * les images de chaque leçon illustrée, chaque QCM tel que l'enseignant l'a
+ * écrit, chaque vidéo. Rien n'est ajouté ni répété.
  *
  * Module pur (ni React ni accès réseau) : il sert au serveur et aux tests.
  */
 import { imageWord } from "@/data/imageWords";
 import { getYoutubeEmbedUrl, isSafeVideoUrl } from "@/lib/videoUrl";
 import {
-  buildLetterDeck, buildVocabDeck, combineDecks, lessonQcms, lessonVocabWords, hasLessonLetters,
-  MIN_VOCAB_WORDS, type LetterLevel, type Qcm, type Rng, type Slide, type VocabWord,
+  arabicTitle, buildLetterDeck, lessonQcms, lessonVocabWords, hasLessonLetters, presentWords,
+  type LetterLevel, type Qcm, type Rng, type Slide, type VocabWord,
 } from "@/lib/presentation";
 
 /** Bloc « Lettres » d'une leçon : ce que l'enseignant choisissait jusqu'ici au lancement du cours. */
@@ -31,7 +32,10 @@ export interface SavedDeck {
 
 export type LessonPart =
   | { kind: "letters"; level: LetterLevel; letterIds: number[]; reviewIds: number[] }
-  | { kind: "vocab"; title: string; color: string; words: VocabWord[]; qcms: Qcm[] }
+  /** Les images d'une leçon illustrée (bloc « diaporama »). */
+  | { kind: "images"; title: string; color: string; words: VocabWord[] }
+  /** Un « quiz à choix multiple » de la leçon. */
+  | { kind: "qcm"; title: string; color: string; qcm: Qcm }
   | { kind: "video"; url: string; title: string };
 
 function isLettersBlock(block: unknown): block is LettersBlock {
@@ -39,51 +43,61 @@ function isLettersBlock(block: unknown): block is LettersBlock {
 }
 
 /**
- * Les parties d'une leçon, dans l'ordre de ses blocs : ses lettres (bloc
- * « Lettres » complet) et son vocabulaire (au moins {@link MIN_VOCAB_WORDS}
- * images, ou un QCM). Chaque image garde sa place dans la leçon : le
- * diaporama ne tire pas les mots au sort.
+ * Les parties d'une leçon, dans l'ordre de ses blocs. Un bloc incomplet (lettres
+ * non choisies, quiz sans bonne réponse, lien de vidéo vide ou non sûr) est
+ * laissé de côté.
  */
 export function lessonParts(title: string, blocks: readonly unknown[], color: string): LessonPart[] {
-  const parts: { at: number; part: LessonPart }[] = [];
-
-  const lettersAt = blocks.findIndex(isLettersBlock);
-  if (lettersAt >= 0) {
-    const block = blocks[lettersAt] as LettersBlock;
-    if (hasLessonLetters(block.level, block.letterIds.length)) {
-      parts.push({ at: lettersAt, part: { kind: "letters", level: block.level, letterIds: block.letterIds, reviewIds: block.reviewIds ?? [] } });
+  const parts: LessonPart[] = [];
+  let lettersSeen = false;
+  blocks.forEach((b) => {
+    const type = (b as { type?: string })?.type;
+    if (isLettersBlock(b)) {
+      // Un seul bloc « Lettres » compte, le premier.
+      if (lettersSeen) return;
+      lettersSeen = true;
+      if (hasLessonLetters(b.level, b.letterIds.length)) {
+        parts.push({ kind: "letters", level: b.level, letterIds: b.letterIds, reviewIds: b.reviewIds ?? [] });
+      }
+    } else if (type === "slideshow") {
+      const words = lessonVocabWords([b]);
+      if (words.length > 0) parts.push({ kind: "images", title, color, words });
+    } else if (type === "exercise") {
+      const [qcm] = lessonQcms([b], imageWord);
+      if (qcm) parts.push({ kind: "qcm", title, color, qcm });
+    } else if (type === "video") {
+      const block = b as { url?: unknown; title?: unknown };
+      if (typeof block.url !== "string") return;
+      const url = block.url.trim();
+      if (!url.startsWith("https://") || !(getYoutubeEmbedUrl(url) || isSafeVideoUrl(url))) return;
+      parts.push({ kind: "video", url, title: typeof block.title === "string" ? block.title.trim() : "" });
     }
-  }
-
-  const words = lessonVocabWords(blocks).map((w, rank) => ({ ...w, rank }));
-  const qcms = lessonQcms(blocks, imageWord);
-  if (words.length >= MIN_VOCAB_WORDS || qcms.length > 0) {
-    const vocabAt = blocks.findIndex((b) => {
-      const type = (b as { type?: string })?.type;
-      return type === "slideshow" || type === "exercise";
-    });
-    parts.push({ at: vocabAt, part: { kind: "vocab", title, color, words, qcms } });
-  }
-
-  // Chaque bloc « Vidéo » garde sa place ; un lien vide ou non sûr est ignoré.
-  blocks.forEach((b, at) => {
-    const block = b as { type?: string; url?: unknown; title?: unknown };
-    if (block?.type !== "video" || typeof block.url !== "string") return;
-    const url = block.url.trim();
-    if (!url.startsWith("https://") || !(getYoutubeEmbedUrl(url) || isSafeVideoUrl(url))) return;
-    parts.push({ at, part: { kind: "video", url, title: typeof block.title === "string" ? block.title.trim() : "" } });
   });
-
-  return parts.sort((a, b) => a.at - b.at).map((p) => p.part);
+  return parts;
 }
 
-/** Le diaporama du cours en direct, tiré des parties de la leçon. */
+/**
+ * Le diaporama du cours en direct, tiré des parties de la leçon : un écran de
+ * titre si la leçon a des images ou des QCM, chaque partie à sa place, puis un
+ * seul écran final.
+ */
 export function buildLessonDeck(parts: readonly LessonPart[], rng: Rng = Math.random): Slide[] {
-  return combineDecks(parts.map((part): Slide[] =>
-    part.kind === "letters"
-      ? buildLetterDeck(part.letterIds, part.level, part.reviewIds, rng)
-      : part.kind === "video"
-        ? [{ kind: "lessonVideo", url: part.url, title: part.title }]
-        : buildVocabDeck(part.title, part.words, part.words.length, part.qcms, part.color, rng),
-  ));
+  const deck: Slide[] = [];
+  const first = parts.find((p) => p.kind === "images" || p.kind === "qcm");
+  if (first) {
+    deck.push({ kind: "title", title: first.title, arabic: arabicTitle(first.title), color: first.color });
+  }
+  for (const part of parts) {
+    if (part.kind === "letters") {
+      deck.push(...buildLetterDeck(part.letterIds, part.level, part.reviewIds, rng).filter((s) => s.kind !== "bravo"));
+    } else if (part.kind === "images") {
+      deck.push(...presentWords(part.words, part.color));
+    } else if (part.kind === "qcm") {
+      deck.push({ kind: "qcm", qcm: part.qcm, color: part.color });
+    } else {
+      deck.push({ kind: "lessonVideo", url: part.url, title: part.title });
+    }
+  }
+  if (deck.length > 0) deck.push({ kind: "bravo" });
+  return deck;
 }

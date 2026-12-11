@@ -21,7 +21,7 @@ export class DeckError extends Error {}
 type Exercises = { blocks?: Block[]; live?: SavedDeck };
 
 /** À augmenter quand la construction du diaporama change : les diaporamas déjà enregistrés seront refaits. */
-const DECK_VERSION = 13;
+const DECK_VERSION = 14;
 
 function fingerprint(content: unknown): string {
   return createHash("sha1").update(DECK_VERSION + JSON.stringify(content)).digest("hex").slice(0, 16);
@@ -53,8 +53,8 @@ export function deckNeedsRefresh(title: string, blocks: Block[], rank: number, l
 
 /**
  * Remet le diaporama d'une leçon en accord avec son contenu : le construit
- * ou le refait si besoin, le retire si la leçon n'a plus ni lettres, ni assez
- * de vocabulaire, ni vidéo. Renvoie le diaporama (null s'il n'y en a pas).
+ * ou le refait si besoin, le retire si la leçon n'a plus ni lettres, ni images,
+ * ni quiz, ni vidéo. Renvoie le diaporama (null s'il n'y en a pas).
  * Ne lève jamais d'erreur : un échec est journalisé, la leçon reste enregistrée
  * et le diaporama sera refait à la prochaine occasion.
  */
@@ -86,7 +86,7 @@ async function dropLessonDeck(lessonId: string): Promise<void> {
 /**
  * Construit et enregistre le diaporama d'une leçon. Renvoie le diaporama, et
  * `changed: false` si la leçon avait déjà celui-ci. Lève une erreur si la
- * leçon n'a ni bloc « Lettres » complet, ni assez de vocabulaire, ni vidéo.
+ * leçon n'a ni bloc « Lettres » complet, ni images, ni quiz, ni vidéo.
  */
 export async function saveLessonDeck(lessonId: string): Promise<{ deck: SavedDeck; changed: boolean }> {
   const db = supabaseAdmin();
@@ -99,7 +99,7 @@ export async function saveLessonDeck(lessonId: string): Promise<{ deck: SavedDec
   const color = charterColor(rank);
 
   const parts = lessonParts(data.title, exercises.blocks ?? [], color);
-  if (parts.length === 0) throw new DeckError("La leçon n'a ni lettres, ni assez de vocabulaire, ni vidéo pour un diaporama");
+  if (parts.length === 0) throw new DeckError("La leçon n'a ni lettres, ni images, ni quiz, ni vidéo pour un diaporama");
   const key = fingerprint(parts);
   if (exercises.live?.key === key) return { deck: exercises.live, changed: false };
 

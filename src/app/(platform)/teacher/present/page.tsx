@@ -250,7 +250,7 @@ function Setup({ onStart }: { onStart: (session: LiveSessionInfo) => void }) {
               <div className="rounded-xl bg-ms-surface-muted">
                 <EmptyState
                   title="Aucun diaporama enregistré"
-                  text="Une leçon a un diaporama dès qu'elle contient un bloc « Lettres » complet, au moins 4 images ou une vidéo."
+                  text="Une leçon a un diaporama dès qu'elle contient une image, un quiz, une vidéo ou un bloc « Lettres » complet."
                   action={<ButtonLink href="/teacher/create" variant="primary" accent="blush">Créer une leçon</ButtonLink>}
                 />
               </div>

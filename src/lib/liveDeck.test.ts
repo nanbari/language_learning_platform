@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildLessonDeck, lessonParts, type LettersBlock } from "@/lib/liveDeck";
-import { stepsFor } from "@/lib/presentation";
+import { stepsFor, type Slide } from "@/lib/presentation";
 
 /** Générateur déterministe pour des decks reproductibles. */
 function seeded(seed = 1) {
@@ -13,93 +13,72 @@ function seeded(seed = 1) {
 
 const image = (n: number) => `https://media.example/${n}.jpg`;
 
+let next = 0;
 function slideshow(urls: string[]) {
-  return { id: "s", type: "slideshow", slides: urls.map((url, i) => ({ id: `m${i}`, imageDataUrl: url, text: `كَلِمَة${i}` })) };
+  const id = `s${next++}`;
+  return { id, type: "slideshow", slides: urls.map((url, i) => ({ id: `${id}-m${i}`, imageDataUrl: url, text: "" })) };
 }
 
+/** Quiz en images de l'enseignant : la première réponse est la bonne. */
+function quiz(id: string, urls: string[]) {
+  return { id, type: "exercise", exercise: { type: "quiz", correctId: "r0", options: urls.map((url, i) => ({ id: `r${i}`, text: "", imageDataUrl: url })) } };
+}
+
+const video = (url: string, title = "Faire connaissance") => ({ id: `v-${url}`, type: "video", url, title });
 const letters: LettersBlock = { id: "l", type: "letters", level: "beginner", letterIds: [2, 3, 4], reviewIds: [] };
 
+/** Toutes les images montrées par le diaporama, écran par écran (QCM compris). */
+function imagesShown(deck: Slide[]) {
+  return deck.flatMap((s) =>
+    s.kind === "flashcard" ? [s.word.imageUrl]
+    : s.kind === "gallery" ? s.words.map((w) => w.imageUrl)
+    : s.kind === "qcm" ? s.qcm.options.map((o) => o.imageUrl)
+    : []);
+}
+
 describe("lessonParts", () => {
-  it("suit l'ordre des blocs de la leçon", () => {
-    const vocab = slideshow([image(1), image(2), image(3), image(4)]);
-    expect(lessonParts("t", [letters, vocab], "#000").map((p) => p.kind)).toEqual(["letters", "vocab"]);
-    expect(lessonParts("t", [vocab, letters], "#000").map((p) => p.kind)).toEqual(["vocab", "letters"]);
+  it("suit l'ordre des blocs de la leçon, un bloc après l'autre", () => {
+    const blocks = [slideshow([image(1)]), video("https://media.example/v.mp4"), slideshow([image(2), image(3)]), quiz("q", [image(4), image(5)]), letters];
+    expect(lessonParts("t", blocks, "#000").map((p) => p.kind)).toEqual(["images", "video", "images", "qcm", "letters"]);
   });
 
-  it("ignore un bloc « Lettres » incomplet et un vocabulaire trop court", () => {
-    const incomplete = { ...letters, letterIds: [] };
-    expect(lessonParts("t", [incomplete, slideshow([image(1), image(2)])], "#000")).toEqual([]);
-  });
-
-  it("garde les images dans l'ordre de la leçon", () => {
-    const [part] = lessonParts("t", [slideshow([image(1), image(4), image(2), image(5), image(3)])], "#000");
-    expect(part.kind === "vocab" && part.words.map((w) => w.imageUrl)).toEqual([image(1), image(4), image(2), image(5), image(3)]);
+  it("ignore un bloc « Lettres » incomplet, un quiz sans bonne réponse et une leçon illustrée sans image", () => {
+    const broken = { ...quiz("q", [image(1), image(2)]), exercise: { ...quiz("q", [image(1), image(2)]).exercise, correctId: "absent" } };
+    expect(lessonParts("t", [{ ...letters, letterIds: [] }, broken, slideshow([])], "#000")).toEqual([]);
   });
 });
 
 describe("diaporama", () => {
-  const blocks = [letters, slideshow([image(1), image(4), image(2), image(5), image(3)])];
-  const parts = lessonParts("الْفَوَاكِه", blocks, "#8BA3B1");
-
-  it("montre les mots dans l'ordre fixe de la leçon", () => {
-    const deck = buildLessonDeck(parts, seeded());
-    const cards = deck.flatMap((s) => (s.kind === "flashcard" ? [s.word.imageUrl] : []));
-    expect(cards).toEqual([image(1), image(4), image(2), image(5), image(3)]);
-  });
-
-  it("les lettres passent avant le vocabulaire, et un seul écran final", () => {
-    const deck = buildLessonDeck(parts, seeded());
-    const firstLetter = deck.findIndex((s) => s.kind === "letter");
-    const firstCard = deck.findIndex((s) => s.kind === "flashcard");
-    expect(firstLetter).toBeLessThan(firstCard);
+  it("chaque image n'apparaît qu'une fois et la vidéo garde sa place", () => {
+    const blocks = [
+      slideshow([image(1)]), video("https://media.example/v.mp4"), slideshow([image(2), image(3), image(4)]),
+      quiz("q1", [image(5), image(6), image(7)]), quiz("q2", [image(8), image(9), image(10)]), letters,
+    ];
+    const deck = buildLessonDeck(lessonParts("Introduction", blocks, "#000"), seeded());
+    const shown = imagesShown(deck);
+    expect(shown).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(image));
+    expect(deck.map((s) => s.kind).slice(0, 6)).toEqual(["title", "flashcard", "lessonVideo", "gallery", "qcm", "qcm"]);
+    // Les QCM sont ceux de l'enseignant, tels quels : aucun n'est ajouté.
+    expect(deck.filter((s) => s.kind === "qcm").map((s) => s.kind === "qcm" && s.qcm.id)).toEqual(["q1", "q2"]);
     expect(deck.filter((s) => s.kind === "bravo")).toHaveLength(1);
-  });
-});
-
-describe("vidéos de la leçon", () => {
-  const video = (url: string, title = "Faire connaissance") => ({ id: `v-${url}`, type: "video", url, title });
-  const vocab = slideshow([image(1), image(2), image(3), image(4)]);
-
-  it("chaque bloc « Vidéo » devient un écran, à sa place dans la leçon", () => {
-    const parts = lessonParts("t", [video("https://media.example/salam.mp4"), letters, vocab], "#000");
-    expect(parts.map((p) => p.kind)).toEqual(["video", "letters", "vocab"]);
-    const deck = buildLessonDeck(parts, seeded());
-    expect(deck[0]).toEqual({ kind: "lessonVideo", url: "https://media.example/salam.mp4", title: "Faire connaissance" });
-    expect(deck.filter((s) => s.kind === "bravo")).toHaveLength(1);
+    expect(deck.at(-1)?.kind).toBe("bravo");
   });
 
-  it("accepte un lien YouTube", () => {
-    const [part] = lessonParts("t", [video("https://youtu.be/dQw4w9WgXcQ")], "#000");
-    expect(part).toEqual({ kind: "video", url: "https://youtu.be/dQw4w9WgXcQ", title: "Faire connaissance" });
-  });
-
-  it("ignore un lien vide, non sécurisé ou dangereux", () => {
-    const blocks = [video(""), video("   "), video("http://media.example/a.mp4"), video("javascript:alert(1)"), video("data:video/mp4;base64,AAAA")];
-    expect(lessonParts("t", blocks, "#000")).toEqual([]);
-  });
-
-  it("une leçon faite seulement d'une vidéo a un diaporama", () => {
-    const deck = buildLessonDeck(lessonParts("t", [video("https://media.example/salam.mp4")], "#000"), seeded());
-    expect(deck.map((s) => s.kind)).toEqual(["lessonVideo"]);
-  });
-});
-
-describe("leçon illustrée courte", () => {
-  const quiz = (n: number) => ({ id: `q${n}`, type: "exercise", exercise: { type: "quiz", options: [{ id: "a", text: "", imageDataUrl: image(100 + n) }, { id: "b", text: "", imageDataUrl: image(200 + n) }] } });
-
-  it("ses images tiennent sur un seul écran, côte à côte, une étape par image", () => {
-    const intro = { id: "s0", type: "slideshow", slides: [{ id: "intro", imageDataUrl: image(1), text: "" }] };
-    const parts = lessonParts("t", [intro, slideshow([image(2), image(3), image(4)]), quiz(1)], "#000");
-    const deck = buildLessonDeck(parts, seeded());
-    const gallery = deck.find((s) => s.kind === "gallery");
-    expect(gallery?.kind === "gallery" && gallery.words.map((w) => w.imageUrl)).toEqual([image(2), image(3), image(4)]);
+  it("une leçon illustrée de 2 à 4 images tient sur un écran, une étape par image ; au-delà, un écran par image", () => {
+    const short = buildLessonDeck(lessonParts("t", [slideshow([image(1), image(2), image(3)])], "#000"), seeded());
+    const gallery = short.find((s) => s.kind === "gallery");
     expect(gallery && stepsFor(gallery)).toBe(2);
-    const shown = deck.flatMap((s) => (s.kind === "flashcard" ? [s.word.imageUrl] : s.kind === "gallery" ? s.words.map((w) => w.imageUrl) : []));
-    expect(shown.slice(0, 4)).toEqual([image(1), image(2), image(3), image(4)]);
+    const long = buildLessonDeck(lessonParts("t", [slideshow([1, 2, 3, 4, 5].map(image))], "#000"), seeded());
+    expect(long.filter((s) => s.kind === "flashcard")).toHaveLength(5);
   });
 
-  it("une image seule, ou plus de quatre, gardent chacune leur écran", () => {
-    const deck = buildLessonDeck(lessonParts("t", [slideshow([image(1), image(4), image(2), image(5), image(3)])], "#000"), seeded());
-    expect(deck.some((s) => s.kind === "gallery")).toBe(false);
+  it("une leçon faite seulement d'une vidéo, ou seulement de lettres, n'a pas d'écran de titre", () => {
+    expect(buildLessonDeck(lessonParts("t", [video("https://youtu.be/dQw4w9WgXcQ")], "#000"), seeded()).map((s) => s.kind)).toEqual(["lessonVideo", "bravo"]);
+    expect(buildLessonDeck(lessonParts("t", [letters], "#000"), seeded())[0]?.kind).toBe("lettersTitle");
+  });
+
+  it("ignore un lien de vidéo vide, non sécurisé ou dangereux", () => {
+    const blocks = [video(""), video("http://media.example/a.mp4"), video("javascript:alert(1)"), video("data:video/mp4;base64,AAAA")];
+    expect(lessonParts("t", blocks, "#000")).toEqual([]);
   });
 });
