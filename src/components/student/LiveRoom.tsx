@@ -86,6 +86,7 @@ export function LiveRoom({ code, info, me, onLeave }: { code: string; info: Live
                   <SlideView
                     slide={state.slide}
                     step={state.step}
+                    video={{ role: "follow", media: state.media }}
                     game={{
                       revealed: state.revealed,
                       onPick: (choiceId) => sendAnswer(state.index, choiceId),

@@ -89,7 +89,6 @@ function CreateLessonPageInner() {
   const [showIssues, setShowIssues] = useState(false);
   const [removed, setRemoved] = useState<{ block: ContentBlock; index: number } | null>(null);
   const [loadState, setLoadState] = useState<"ready" | "loading" | "missing">(editId ? "loading" : "ready");
-  const isXl = useMedia("(min-width: 80rem)");
   const isLg = useMedia("(min-width: 64rem)");
   /** Leçon créée à l'instant : son ?edit= ne doit pas la recharger par-dessus ce qui est affiché. */
   const justCreated = useRef<string | null>(null);
@@ -407,8 +406,8 @@ function CreateLessonPageInner() {
           <div className="min-w-0">
             <h3 id={`${ids}-deck`} className="font-semibold">Diaporama du cours en direct</h3>
             <p className="mt-1 max-w-[62ch] text-sm leading-5 text-ms-muted">
-              Le cours en direct projette ce diaporama, pas la leçon elle-même : il reprend les lettres du bloc « Lettres » et les images
-              des leçons illustrées, dans l&apos;ordre de la leçon. Les élèves, eux, voient la leçon dès qu&apos;elle est enregistrée.
+              Le cours en direct projette ce diaporama, pas la leçon elle-même : il reprend les lettres du bloc « Lettres », les images
+              des leçons illustrées et les vidéos, dans l&apos;ordre de la leçon. Les élèves, eux, voient la leçon dès qu&apos;elle est enregistrée.
             </p>
           </div>
         </div>
@@ -585,7 +584,7 @@ function CreateLessonPageInner() {
               {status.text}
             </p>
           </div>
-          {isLg && !isXl && (
+          {isLg && (
             <Button variant="secondary" onClick={() => setPreviewOpen(true)}>
               <Eye size={18} strokeWidth={ICON_STROKE} aria-hidden="true" /> Voir comme un élève
             </Button>
@@ -611,7 +610,7 @@ function CreateLessonPageInner() {
         )}
       </header>
 
-      <div className="mx-auto w-full max-w-[100rem] px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-6 xl:grid-cols-[14rem_minmax(0,1fr)_20rem] xl:px-8 xl:py-8">
+      <div className="mx-auto w-full max-w-[100rem] px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-6 xl:px-8 xl:py-8">
         {/* Plan */}
         <aside className={`${!isLg && pane !== "plan" ? "hidden" : ""} lg:sticky lg:top-[6rem] lg:max-h-[calc(100dvh-7.5rem)] lg:self-start lg:overflow-y-auto lg:pe-1`}>
           {loading ? (
@@ -659,12 +658,7 @@ function CreateLessonPageInner() {
           </div>
         </main>
 
-        {/* Aperçu : colonne dès 1280 px, panneau à la demande dès 1024 px, onglet en dessous. */}
-        {isXl && (
-          <div className="sticky top-[6rem] h-[calc(100dvh-7.5rem)] self-start">
-            {preview()}
-          </div>
-        )}
+        {/* Aperçu : seulement à la demande. Panneau dès 1024 px (bouton « Voir comme un élève »), onglet en dessous. */}
         {!isLg && pane === "apercu" && (
           <div className="mx-auto h-[calc(100dvh-10rem)] w-full max-w-md">
             {preview()}
@@ -672,7 +666,7 @@ function CreateLessonPageInner() {
         )}
       </div>
 
-      {isLg && !isXl && (
+      {isLg && (
         <Dialog.Root open={previewOpen} onOpenChange={setPreviewOpen}>
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-50 bg-ms-ink/30" />

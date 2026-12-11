@@ -25,6 +25,26 @@ export interface LiveState {
   slide: Slide;
   /** La solution du jeu en cours est affichée chez tout le monde. */
   revealed: boolean;
+  /** Vidéo de l'écran courant : l'enseignant la lance, la met en pause ou s'y déplace pour toute la classe. */
+  media?: LiveMedia;
+}
+
+/**
+ * Lecture de la vidéo chez l'enseignant, au moment du dépôt : en lecture ou
+ * non, et la position en secondes. `seq` augmente à chaque changement, pour
+ * que l'élève sache qu'il doit se recaler.
+ */
+export interface LiveMedia {
+  playing: boolean;
+  time: number;
+  seq: number;
+}
+
+function isLiveMedia(value: unknown): value is LiveMedia {
+  if (typeof value !== "object" || value === null) return false;
+  const m = value as Record<string, unknown>;
+  return typeof m.playing === "boolean" && typeof m.time === "number" && Number.isFinite(m.time) && m.time >= 0
+    && Number.isInteger(m.seq) && (m.seq as number) >= 0;
 }
 
 /**
@@ -85,7 +105,8 @@ export function isLiveState(value: unknown): value is LiveState {
   return Number.isInteger(v.index) && Number.isInteger(v.total) && Number.isInteger(v.step)
     && (v.index as number) >= 0 && (v.total as number) >= 1 && (v.index as number) < (v.total as number)
     && typeof v.revealed === "boolean"
-    && typeof v.slide === "object" && v.slide !== null && typeof (v.slide as { kind?: unknown }).kind === "string";
+    && typeof v.slide === "object" && v.slide !== null && typeof (v.slide as { kind?: unknown }).kind === "string"
+    && (v.media === undefined || isLiveMedia(v.media));
 }
 
 /**

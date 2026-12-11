@@ -65,4 +65,14 @@ describe("isLiveState", () => {
     expect(isLiveState({ index: 0, total: 3, step: 0, revealed: true, slide: null })).toBe(false);
     expect(isLiveState("état")).toBe(false);
   });
+
+  it("accepte la lecture d'une vidéo bien formée, refuse une lecture malformée", () => {
+    const base = { index: 0, total: 3, step: 0, revealed: false, slide: { kind: "lessonVideo", url: "https://m.example/v.mp4", title: "" } };
+    expect(isLiveState({ ...base, media: { playing: true, time: 12.5, seq: 3 } })).toBe(true);
+    expect(isLiveState({ ...base, media: { playing: "oui", time: 1, seq: 0 } })).toBe(false);
+    expect(isLiveState({ ...base, media: { playing: true, time: -1, seq: 0 } })).toBe(false);
+    expect(isLiveState({ ...base, media: { playing: true, time: Number.NaN, seq: 0 } })).toBe(false);
+    expect(isLiveState({ ...base, media: { playing: false, time: 0, seq: 1.5 } })).toBe(false);
+    expect(isLiveState({ ...base, media: null })).toBe(false);
+  });
 });

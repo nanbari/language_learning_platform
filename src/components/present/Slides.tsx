@@ -1,13 +1,15 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Check, RotateCcw, Volume2 } from "lucide-react";
+import { Check, Play, RotateCcw, Volume2 } from "lucide-react";
 import { Confetti } from "@/components/Confetti";
 import { BrandMark, Wordmark } from "@/components/ui/BrandMark";
 import { LessonImage } from "@/components/platform/LessonImage";
 import { LetterGlyph, LetterTracing } from "@/components/present/LetterTracing";
 import { LetterWriting } from "@/components/present/LetterWriting";
 import { isRightForm, writingGlyph, type Slide, type VocabWord } from "@/lib/presentation";
+import { getYoutubeEmbedUrl } from "@/lib/videoUrl";
+import type { LiveMedia } from "@/lib/liveSession";
 import { joinedSegments } from "@/lib/arabicWord";
 import { loadSounds, playLetterSound } from "@/lib/letterSound";
 import type { ArabicLetter } from "@/data/arabicAlphabet";
@@ -450,6 +452,103 @@ function VideoSlide({ slide }: { slide: Extract<Slide, { kind: "video" }> }) {
   );
 }
 
+/**
+ * Vidéo d'une leçon pendant le cours en direct :
+ * - `lead` (l'enseignant) : ses lecture, pause et déplacements sont transmis à la classe ;
+ * - `follow` (l'élève) : sa vidéo suit celle de l'enseignant, sans commandes.
+ * Sans rôle (aperçu, hors séance), la vidéo se lit librement.
+ */
+export type LessonVideoControl =
+  | { role: "lead"; onChange: (playing: boolean, time: number) => void }
+  | { role: "follow"; media: LiveMedia | undefined };
+
+/** Pendant la lecture, l'enseignant redonne sa position à intervalle régulier (élèves arrivés en retard, dérive). */
+const VIDEO_HEARTBEAT_MS = 5000;
+/** Écart toléré avant de recaler la vidéo d'un élève. */
+const VIDEO_DRIFT_S = 1.5;
+
+function LeadVideo({ url, onChange }: { url: string; onChange: (playing: boolean, time: number) => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const report = useCallback(() => {
+    const v = ref.current;
+    if (v) onChange(!v.paused && !v.ended, v.currentTime);
+  }, [onChange]);
+  useEffect(() => {
+    const timer = setInterval(() => { if (ref.current && !ref.current.paused) report(); }, VIDEO_HEARTBEAT_MS);
+    return () => clearInterval(timer);
+  }, [report]);
+  return (
+    <video ref={ref} src={url} controls autoPlay playsInline className="h-full w-full bg-ms-ink object-contain"
+      onPlay={report} onPause={report} onSeeked={report} onEnded={report} />
+  );
+}
+
+function FollowVideo({ url, media }: { url: string; media: LiveMedia | undefined }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [blocked, setBlocked] = useState(false);
+  /** Moment (horloge de l'élève) où la dernière consigne est arrivée : la position attendue avance avec lui. */
+  const received = useRef<{ seq: number; at: number }>({ seq: -1, at: 0 });
+
+  const sync = useCallback(() => {
+    const v = ref.current;
+    if (!v || !media) return;
+    if (received.current.seq !== media.seq) received.current = { seq: media.seq, at: performance.now() };
+    const elapsed = media.playing ? (performance.now() - received.current.at) / 1000 : 0;
+    const expected = Math.min(media.time + elapsed, Number.isFinite(v.duration) ? v.duration : Infinity);
+    // En lecture, un petit écart est toléré ; à l'arrêt, l'image doit être celle de l'enseignant.
+    if (Math.abs(v.currentTime - expected) > (media.playing ? VIDEO_DRIFT_S : 0.25)) v.currentTime = expected;
+    if (media.playing && v.paused) {
+      v.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+    } else if (!media.playing && !v.paused) {
+      v.pause();
+    }
+  }, [media]);
+
+  useEffect(() => { sync(); }, [sync]);
+
+  return (
+    <div className="relative h-full w-full">
+      <video ref={ref} src={url} playsInline preload="auto" onLoadedMetadata={sync}
+        className="h-full w-full bg-ms-ink object-contain" />
+      {blocked && (
+        // Le navigateur refuse de lancer seul une vidéo avec du son : un appui de l'élève suffit.
+        <button type="button" onClick={() => { setBlocked(false); sync(); }}
+          className="absolute inset-0 flex items-center justify-center bg-ms-ink/50 text-ms-surface">
+          <span className="flex items-center gap-3 rounded-full bg-ms-surface px-6 py-4 text-xl font-semibold text-ms-ink">
+            <Play size={28} aria-hidden="true" /> Voir la vidéo
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Vidéo d'un bloc « Vidéo » de la leçon, avec le son. Les liens YouTube se lisent sur chaque écran séparément. */
+function LessonVideoSlide({ slide, control }: { slide: Extract<Slide, { kind: "lessonVideo" }>; control?: LessonVideoControl }) {
+  const embed = getYoutubeEmbedUrl(slide.url);
+  return (
+    <motion.div
+      initial={{ scale: 0.9, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: "spring", stiffness: 160, damping: 18 }}
+      // Les commandes de la vidéo ne font pas avancer le diaporama.
+      onClick={(e) => e.stopPropagation()}
+      className="ms-stage-card mx-auto w-[min(88vw,142vmin)] max-w-full aspect-video overflow-hidden !bg-ms-ink cursor-default"
+    >
+      {embed ? (
+        <iframe key={slide.url} src={`${embed}&autoplay=1`} title={slide.title || "Vidéo de la leçon"} className="h-full w-full"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+      ) : control?.role === "lead" ? (
+        <LeadVideo key={slide.url} url={slide.url} onChange={control.onChange} />
+      ) : control?.role === "follow" ? (
+        <FollowVideo key={slide.url} url={slide.url} media={control.media} />
+      ) : (
+        <video key={slide.url} src={slide.url} controls autoPlay playsInline className="h-full w-full bg-ms-ink object-contain" />
+      )}
+    </motion.div>
+  );
+}
+
 const BLUR_LEVELS = [32, 16, 7, 0];
 
 function BlurSlide({ slide, step }: { slide: Extract<Slide, { kind: "blur" }>; step: number }) {
@@ -655,7 +754,7 @@ function BravoSlide() {
   );
 }
 
-export function SlideView({ slide, step, game }: { slide: Slide; step: number; game?: GameProps }) {
+export function SlideView({ slide, step, game, video }: { slide: Slide; step: number; game?: GameProps; video?: LessonVideoControl }) {
   switch (slide.kind) {
     case "title": return <TitleSlide slide={slide} />;
     case "lettersTitle": return <LettersTitleSlide letters={slide.letters} step={step} />;
@@ -668,6 +767,7 @@ export function SlideView({ slide, step, game }: { slide: Slide; step: number; g
     case "completeWord": return <CompleteWordSlide slide={slide} game={game} />;
     case "flashcard": return <FlashcardSlide slide={slide} step={step} />;
     case "video": return <VideoSlide slide={slide} />;
+    case "lessonVideo": return <LessonVideoSlide slide={slide} control={video} />;
     case "blur": return <BlurSlide slide={slide} step={step} />;
     case "missing": return <MissingSlide slide={slide} step={step} />;
     case "quiz": return <QuizSlide slide={slide} game={game} />;

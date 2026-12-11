@@ -8,7 +8,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Ellipsis, Ma
 
 import { qcmAnswerLabel, stepsFor, teacherInstruction, teacherQuestion, type Slide } from "@/lib/presentation";
 
-import { isGame, summarize, type LiveState } from "@/lib/liveSession";
+import { isGame, summarize, type LiveMedia, type LiveState } from "@/lib/liveSession";
 
 import { useLiveHost, useLiveLink } from "@/hooks/useLiveSession";
 import { useVideoCall } from "@/hooks/useLiveVideo";
@@ -29,6 +29,9 @@ function TeacherCue({ slide }: { slide: Slide }) {
   } else if (slide.kind === "video") {
     label = "Animation";
     value = slide.caption;
+  } else if (slide.kind === "lessonVideo") {
+    label = "Vidéo";
+    value = slide.title || "Vidéo de la leçon";
   } else if (slide.kind === "qcm") {
     label = "Bonne réponse";
     value = qcmAnswerLabel(slide.qcm);
@@ -72,11 +75,19 @@ export function LivePlayer({ deck, classId, code, className, lessonTitle, onQuit
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const slide = deck[pos.index];
   const revealed = revealedIndex === pos.index;
+  /** Lecture de la vidéo de l'écran courant, transmise aux élèves ; oubliée en changeant d'écran. */
+  const [media, setMedia] = useState<(LiveMedia & { index: number }) | null>(null);
+  const onVideoChange = useCallback((playing: boolean, time: number) => {
+    setMedia((m) => {
+      const seq = m ? m.seq + 1 : 0;
+      return { index: pos.index, playing, time: Math.max(0, Math.round(time * 10) / 10), seq };
+    });
+  }, [pos.index]);
 
-  const liveState = useMemo<LiveState>(
-    () => ({ index: pos.index, total: deck.length, step: pos.step, slide: deck[pos.index], revealed }),
-    [deck, pos, revealed],
-  );
+  const liveState = useMemo<LiveState>(() => {
+    const current = media && media.index === pos.index ? { playing: media.playing, time: media.time, seq: media.seq } : undefined;
+    return { index: pos.index, total: deck.length, step: pos.step, slide: deck[pos.index], revealed, ...(current ? { media: current } : {}) };
+  }, [deck, pos, revealed, media]);
   const link = useLiveLink(classId, code);
   const { participants, tally, connected } = useLiveHost(classId, code, liveState, link);
   // Une fois la connexion établie, sa perte est une reconnexion (le client Realtime réessaie seul).
@@ -199,6 +210,7 @@ export function LivePlayer({ deck, classId, code, className, lessonTitle, onQuit
                   <SlideView
                     slide={slide}
                     step={pos.step}
+                    video={{ role: "lead", onChange: onVideoChange }}
                     game={{
                       revealed,
                       counts: summary.counts,

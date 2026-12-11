@@ -33,6 +33,7 @@ import { letterPlayDeck } from "@/lib/lessonActivities";
 import { STUDENT_ICON } from "@/components/student/StudentShell";
 import { ACCENT_PASTEL_HEX, accentButton, type Accent } from "@/components/student/accents";
 import { playSound, stopSound } from "@/lib/soundPlayer";
+import { getYoutubeEmbedUrl, isSafeVideoUrl } from "@/lib/videoUrl";
 
 export type LessonBlock = ContentBlock | LettersBlock;
 
@@ -40,20 +41,6 @@ export interface StoredLesson {
   id: string; title: string; createdAt?: string;
   blocks?: LessonBlock[];
   videos?: VideoItem[]; slideshow?: SlideItem[]; exercises?: Exercise[];
-}
-
-function getYoutubeEmbedUrl(url: string): string | null {
-  const match = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-  return match ? `https://www.youtube-nocookie.com/embed/${match[1]}?rel=0` : null;
-}
-
-// Only allow safe protocols when falling back to <video src>. Blocks javascript:, data:, etc.
-function isSafeVideoUrl(url: string): boolean {
-  if (!url.trim()) return false;
-  try {
-    const u = new URL(url, "http://x");
-    return u.protocol === "https:" || u.protocol === "http:" || u.protocol === "blob:";
-  } catch { return false; }
 }
 
 function uid() { return Math.random().toString(36).slice(2, 8); }

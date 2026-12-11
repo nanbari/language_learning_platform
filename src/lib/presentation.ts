@@ -37,6 +37,8 @@ export type Slide =
    * Les nouveaux diaporamas n'en ont plus : seuls ceux déjà enregistrés peuvent en contenir.
    */
   | { kind: "video"; src: string; caption: string; color: string }
+  /** Vidéo d'un bloc « Vidéo » de la leçon (lien YouTube ou fichier), avec le son. */
+  | { kind: "lessonVideo"; url: string; title: string }
   | { kind: "blur"; word: VocabWord; color: string }
   | { kind: "missing"; words: VocabWord[]; missingId: string; color: string }
   | { kind: "quiz"; target: VocabWord; choices: VocabWord[]; color: string }

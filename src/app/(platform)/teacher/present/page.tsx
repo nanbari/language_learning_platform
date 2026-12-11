@@ -234,7 +234,7 @@ function Setup({ onStart }: { onStart: (session: LiveSessionInfo) => void }) {
           <fieldset className="min-w-0 space-y-4">
             <legend id="choix-lecon" className="text-xl leading-7 font-semibold">Diaporama</legend>
             <p id="choix-lecon-aide" className="text-sm text-ms-muted max-w-[62ch]">
-              Chaque diaporama est créé depuis l&apos;éditeur de sa leçon : mêmes lettres, mêmes images, dans le même ordre.
+              Chaque diaporama est créé depuis l&apos;éditeur de sa leçon : mêmes lettres, mêmes images, mêmes vidéos, dans le même ordre.
               Le cours projette le diaporama ; les élèves, eux, retrouvent la leçon dans leur espace.
             </p>
             {ordered === null ? (

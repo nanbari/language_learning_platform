@@ -54,3 +54,31 @@ describe("diaporama", () => {
     expect(deck.filter((s) => s.kind === "bravo")).toHaveLength(1);
   });
 });
+
+describe("vidéos de la leçon", () => {
+  const video = (url: string, title = "Faire connaissance") => ({ id: `v-${url}`, type: "video", url, title });
+  const vocab = slideshow([image(1), image(2), image(3), image(4)]);
+
+  it("chaque bloc « Vidéo » devient un écran, à sa place dans la leçon", () => {
+    const parts = lessonParts("t", [video("https://media.example/salam.mp4"), letters, vocab], "#000");
+    expect(parts.map((p) => p.kind)).toEqual(["video", "letters", "vocab"]);
+    const deck = buildLessonDeck(parts, seeded());
+    expect(deck[0]).toEqual({ kind: "lessonVideo", url: "https://media.example/salam.mp4", title: "Faire connaissance" });
+    expect(deck.filter((s) => s.kind === "bravo")).toHaveLength(1);
+  });
+
+  it("accepte un lien YouTube", () => {
+    const [part] = lessonParts("t", [video("https://youtu.be/dQw4w9WgXcQ")], "#000");
+    expect(part).toEqual({ kind: "video", url: "https://youtu.be/dQw4w9WgXcQ", title: "Faire connaissance" });
+  });
+
+  it("ignore un lien vide, non sécurisé ou dangereux", () => {
+    const blocks = [video(""), video("   "), video("http://media.example/a.mp4"), video("javascript:alert(1)"), video("data:video/mp4;base64,AAAA")];
+    expect(lessonParts("t", blocks, "#000")).toEqual([]);
+  });
+
+  it("une leçon faite seulement d'une vidéo a un diaporama", () => {
+    const deck = buildLessonDeck(lessonParts("t", [video("https://media.example/salam.mp4")], "#000"), seeded());
+    expect(deck.map((s) => s.kind)).toEqual(["lessonVideo"]);
+  });
+});

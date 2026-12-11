@@ -41,7 +41,7 @@ export function isDeckStale(title: string, blocks: Block[], rank: number, live: 
 /**
  * Construit et enregistre le diaporama d'une leçon. Renvoie le diaporama, et
  * `changed: false` si la leçon avait déjà celui-ci. Lève une erreur si la
- * leçon n'a ni bloc « Lettres » complet, ni assez de vocabulaire.
+ * leçon n'a ni bloc « Lettres » complet, ni assez de vocabulaire, ni vidéo.
  */
 export async function saveLessonDeck(lessonId: string): Promise<{ deck: SavedDeck; changed: boolean }> {
   const db = supabaseAdmin();
@@ -54,7 +54,7 @@ export async function saveLessonDeck(lessonId: string): Promise<{ deck: SavedDec
   const color = charterColor(rank);
 
   const parts = lessonParts(data.title, exercises.blocks ?? [], color);
-  if (parts.length === 0) throw new DeckError("La leçon n'a ni lettres ni assez de vocabulaire pour un diaporama");
+  if (parts.length === 0) throw new DeckError("La leçon n'a ni lettres, ni assez de vocabulaire, ni vidéo pour un diaporama");
   const key = fingerprint(parts);
   if (exercises.live?.key === key) return { deck: exercises.live, changed: false };
 
