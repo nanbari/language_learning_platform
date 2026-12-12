@@ -280,6 +280,13 @@ function CreateLessonPageInner() {
 
   const handleSave = () => { void persist(); };
 
+  // Le message d'erreur est en haut de l'éditeur : on l'amène à l'écran quand il apparaît,
+  // sinon, après un clic sur « Enregistrer » en bas d'une longue leçon, rien ne semble se passer.
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [error]);
+
   // Ctrl/Cmd + S : enregistrer, comme dans un traitement de texte.
   const saveRef = useRef(handleSave);
   useEffect(() => { saveRef.current = handleSave; });
@@ -305,7 +312,9 @@ function CreateLessonPageInner() {
   // Pas d'état « brouillon » : une leçon enregistrée est aussitôt visible par la classe choisie.
   const visibleBy = className ? ` · visible par la classe ${className}` : "";
   const status = saving ? { text: "Enregistrement…", tone: "muted" as const }
-    : error && !dirty && !savedAt ? { text: "Non enregistrée", tone: "danger" as const }
+    // Un refus (activité incomplète, échec) s'affiche ici aussi : la barre reste visible
+    // même quand le message détaillé, en haut de l'éditeur, est hors de l'écran.
+    : error ? { text: `Non enregistrée : ${error}`, tone: "danger" as const }
     : dirty ? { text: "Modifications non enregistrées", tone: "review" as const }
     : savedAt ? { text: `Enregistré à ${timeFmt.format(savedAt)}${visibleBy}`, tone: "success" as const }
     : editId ? { text: `Leçon enregistrée${visibleBy}`, tone: "muted" as const }
@@ -540,7 +549,7 @@ function CreateLessonPageInner() {
             }`}>
               {status.tone === "success" && <Check size={16} strokeWidth={2} aria-hidden="true" />}
               {status.tone === "review" && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-ms-review" />}
-              {status.text}
+              <span className="truncate" title={status.text}>{status.text}</span>
             </p>
           </div>
           {isLg && (
@@ -583,6 +592,7 @@ function CreateLessonPageInner() {
         <main id="editeur" tabIndex={-1} className={`${!isLg && pane !== "activite" ? "hidden" : ""} min-w-0 focus:outline-none`}>
           <div className="mx-auto flex max-w-[52rem] flex-col gap-5">
             {error && (
+              <div ref={errorRef} className="scroll-mt-32">
               <InlineNotice tone="error" action={
                 <button type="button" onClick={() => setError("")} data-variant="quiet" className="ms-button !min-h-9 !px-2 !text-ms-danger" aria-label="Masquer le message">
                   <X size={18} strokeWidth={ICON_STROKE} aria-hidden="true" />
@@ -590,6 +600,7 @@ function CreateLessonPageInner() {
               }>
                 {error}
               </InlineNotice>
+              </div>
             )}
             {removed && (
               <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl bg-ms-surface-muted px-4 py-2 text-sm">
