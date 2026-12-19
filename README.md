@@ -4,7 +4,7 @@
 
 🌐 Live site: [monteetsouris.com](https://monteetsouris.com) · 🇫🇷 [Version française](README.fr.md)
 
-<!-- Add a screenshot here: docs/screenshot.png -->
+![Monte & Souris login page](docs/screenshot-login.png)
 
 ## Features
 
