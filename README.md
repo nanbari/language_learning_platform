@@ -21,8 +21,10 @@
 - **Class management and insights**: pupil progress, results per exercise, weak spots
 - Content is created and published **without any code change**
 
-![Lesson builder: choosing an activity (letters, illustrated lesson, video, multiple-choice quiz, matching, drag and drop, word order)](docs/screenshot-lesson-builder.png)
-*Lesson builder: teachers add letters, illustrated lessons, videos and exercises, then reorder them*
+| Lesson builder: adding an activity | Editing an illustrated lesson |
+|---|---|
+| ![Choosing an activity: letters, illustrated lesson, video, multiple-choice quiz, matching, drag and drop, word order](docs/screenshot-lesson-builder.png) | ![Illustrated lesson editor: images, caption and recorded voice, activities reordered by drag and drop](docs/screenshot-lesson-editor.png) |
+| Letters, illustrated lessons, videos and five exercise types | Images, captions and the teacher's recorded voice; activities reordered by drag and drop or keyboard |
 
 **For pupils**
 - Personal dashboard with progress tracking
