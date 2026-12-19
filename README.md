@@ -21,6 +21,9 @@
 - **Class management and insights**: pupil progress, results per exercise, weak spots
 - Content is created and published **without any code change**
 
+![Lesson builder: choosing an activity (letters, illustrated lesson, video, multiple-choice quiz, matching, drag and drop, word order)](docs/screenshot-lesson-builder.png)
+*Lesson builder: teachers add letters, illustrated lessons, videos and exercises, then reorder them*
+
 **For pupils**
 - Personal dashboard with progress tracking
 - **Targeted revision** of missed exercises (with optional generated variants)
