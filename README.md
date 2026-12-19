@@ -13,7 +13,7 @@
 | Preparing a live class | Live class in progress |
 |---|---|
 | ![Choosing the lesson slideshow and the class](docs/screenshot-live-class.png) | ![Live class: shared slideshow, teacher controls and participants](docs/screenshot-live-class-session.png) |
-| The teacher picks a lesson slideshow and a class; pupils join from their own space | Shared slideshow, microphone and camera, muting pupils' microphones, participant video |
+| The teacher picks a lesson slideshow and a class; pupils join from their own space | The lesson slideshow shared live, with microphone and camera controls, muting of pupils' microphones and a participant panel |
 
 ## Features
 
