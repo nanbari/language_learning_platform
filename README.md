@@ -7,10 +7,13 @@
 ![Teacher dashboard: live sessions, pending requests and pupil progress](docs/screenshot-dashboard.png)
 *Teacher dashboard: live sessions, family sign-ups and pupil progress (pupil names blurred)*
 
-| Pupil tracking | Live online class |
+![Per-exercise pupil tracking: status, errors and chosen answers](docs/screenshot-pupil-tracking.png)
+*Pupil tracking: status, errors and chosen answers for each exercise (pupil name blurred)*
+
+| Preparing a live class | Live class in progress |
 |---|---|
-| ![Per-exercise tracking: status, errors and chosen answers](docs/screenshot-pupil-tracking.png) | ![Launching a live class from a lesson slideshow](docs/screenshot-live-class.png) |
-| Status, errors and chosen answers for each exercise | Launching a live class from a lesson slideshow |
+| ![Choosing the lesson slideshow and the class](docs/screenshot-live-class.png) | ![Live class: shared slideshow, teacher controls and participants](docs/screenshot-live-class-session.png) |
+| The teacher picks a lesson slideshow and a class; pupils join from their own space | Shared slideshow, microphone and camera, muting pupils' microphones, participant video |
 
 ## Features
 
