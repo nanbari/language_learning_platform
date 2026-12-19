@@ -4,8 +4,13 @@
 
 🌐 Live site: [monteetsouris.com](https://monteetsouris.com) · 🇫🇷 [Version française](README.fr.md)
 
-![Teacher view: launching a live class with a lesson slideshow](docs/screenshot-live-class.png)
-*Teacher view: launching a live online class from a lesson slideshow*
+![Teacher dashboard: live sessions, pending requests and pupil progress](docs/screenshot-dashboard.png)
+*Teacher dashboard: live sessions, family sign-ups and pupil progress (pupil names blurred)*
+
+| Pupil tracking | Live online class |
+|---|---|
+| ![Per-exercise tracking: status, errors and chosen answers](docs/screenshot-pupil-tracking.png) | ![Launching a live class from a lesson slideshow](docs/screenshot-live-class.png) |
+| Status, errors and chosen answers for each exercise | Launching a live class from a lesson slideshow |
 
 ## Features
 
