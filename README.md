@@ -1,52 +1,75 @@
 # Monte & Souris
 
-Plateforme d'apprentissage de l'arabe pour les enfants de 4 à 10 ans (ASBL, Bruxelles) : leçons créées par les
-enseignants, exercices, révisions ciblées, cours en direct avec vidéo. Next.js 16 (App Router), React 19, Tailwind 4,
-Supabase (Postgres, Auth, Realtime), Cloudflare R2, hébergé sur Netlify.
+**A language-learning platform for children aged 4 to 10**, where teachers build their own interactive lessons and pupils learn through games, exercises, targeted revision and live online classes.
 
-## Démarrer
+🌐 Live site: [monteetsouris.com](https://monteetsouris.com) · 🇫🇷 [Version française](README.fr.md)
 
-```bash
-npm ci
-cp .env.example .env.local   # puis renseigner les valeurs
-npm run dev                  # http://localhost:3000
-```
+<!-- Add a screenshot here: docs/screenshot.png -->
 
-| Commande | Rôle |
+## Features
+
+**For teachers**
+- **Lesson builder** with interactive blocks: quizzes, matching, word order, drag and drop, puzzles, letter tracing with animated strokes, slideshows, video and audio
+- **Audio library** with in-browser recording and transcoding
+- **Live online classes**: video call, shared slide deck and real-time games
+- **Class management and insights**: pupil progress, results per exercise, weak spots
+- Content is created and published **without any code change**
+
+**For pupils**
+- Personal dashboard with progress tracking
+- **Targeted revision** of missed exercises (with optional generated variants)
+- Responsive, accessible interface (colour-contrast checks), bilingual content with right-to-left support
+
+## Tech stack
+
+| Layer | Technologies |
 |---|---|
-| `npm run dev` | serveur de développement |
-| `npm run build` / `npm start` | build et serveur de production |
-| `npm run lint` · `npm run typecheck` · `npm test` | ESLint · TypeScript · Vitest (unitaires + routes API) |
-| `node scripts/access-matrix.mjs http://localhost:3001` | matrice d'accès HTTP contre un `next start` (identités synthétiques, lectures et mutations refusées seulement) |
-| `node scripts/live-realtime-check.mjs` | vérification des canaux Realtime privés, **sur un projet Supabase de test** |
+| Front end | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Radix UI, Framer Motion, Zustand |
+| Back end | Next.js API routes, Zod validation, signed-cookie sessions, role-based access control (pupils, teachers, admin) |
+| Data | PostgreSQL (Supabase: database, auth, Realtime) |
+| Media | Cloudflare R2 object storage |
+| Quality | Vitest + Testing Library (unit and API route tests), ESLint, TypeScript strict mode |
+| CI/CD | GitHub Actions (lint, type check, tests), automatic deployment on Netlify |
 
-## Arborescence
+## Architecture
 
 ```
 src/
-  app/            pages (App Router) et routes /api — des gestionnaires fins : session → droits → validation → données
-  components/     interface (auth, élève, enseignant, leçon, présentation)
-  hooks/          hooks React (suivi des exercices, cours en direct, vidéo)
-  lib/            modèle partagé client/serveur : validation, règles pédagogiques, types ; lib/api/ = appels /api
-  server/         code serveur uniquement : session (cookie signé + relecture du profil), Supabase service-role,
-                  accès aux classes et au cours en direct, R2, jetons Realtime, erreurs masquées
-  data/           alphabet, vocabulaire, tracés des lettres
-  store/          état client (utilisateur connecté)
-  test/           base en mémoire et aides pour les tests de routes
-  proxy.ts        garde des pages privées (/teacher, /student, /arabic)
-public/           photos de vocabulaire (CC, voir vocab/credits.json), sons, vidéos des anciens diaporamas
-supabase/         schema.sql (base) + migrations/ (à exécuter dans l'éditeur SQL, dans l'ordre des dates)
-scripts/          outillage : matrice d'accès, vérification Realtime, migration audio, génération des tracés
-docs/             audit de sécurité et remédiation (audit/), architecture (architecture/), charte, redesign
+  app/         pages (App Router) and /api routes: thin handlers, session -> permissions -> validation -> data
+  components/  UI (auth, pupil, teacher, lesson, presentation)
+  hooks/       React hooks (exercise tracking, live classes, video)
+  lib/         shared client/server model: validation, teaching rules, types; lib/api/ = calls to /api
+  server/      server-only code: session, database access, class and live-class access, R2, Realtime tokens
+  data/        alphabet, vocabulary, letter-tracing paths
+  store/       client state
+  test/        in-memory database and helpers for route tests
+public/        vocabulary pictures (Creative Commons, see vocab/credits.json), sounds, videos
+supabase/      schema.sql + dated migrations
+scripts/       tooling: HTTP access matrix, Realtime checks, audio migration, tracing generation
+docs/          architecture, security audit and remediation, design guidelines
 ```
 
-## Sécurité, en deux lignes
+**Security in two lines:** identity comes from a signed cookie, while authority (role, admin rights, disabled account) is re-read from the database on every protected request. The `/api` routes make every decision; pages never contain private data. See `docs/audit/` and `docs/architecture/`.
 
-L'identité vient du cookie signé ; l'autorité (rôle, droit admin, compte désactivé) est relue en base à chaque
-requête protégée (`src/server/session.ts`). Les routes `/api` décident tout ; les pages ne contiennent aucune donnée
-privée. Détails et état des vérifications : `docs/audit/` et `docs/architecture/completion-plan.md`.
+## Getting started
 
-## Déploiement
+```bash
+npm ci
+cp .env.example .env.local   # then fill in the values
+npm run dev                  # http://localhost:3000
+```
 
-Netlify construit `npm run build` à chaque push sur `main` (`netlify.toml`). Avant un déploiement qui touche la base,
-exécuter les migrations de `supabase/migrations/` puis renseigner les variables d'environnement (`.env.example`).
+| Command | Purpose |
+|---|---|
+| `npm run dev` | development server |
+| `npm run build` / `npm start` | production build and server |
+| `npm run lint` · `npm run typecheck` · `npm test` | ESLint · TypeScript · Vitest |
+| `node scripts/access-matrix.mjs http://localhost:3001` | HTTP access matrix against a running `next start` |
+
+## Deployment
+
+Netlify builds `npm run build` on every push to `main` (`netlify.toml`). Before a deployment that touches the database, run the migrations in `supabase/migrations/` and set the environment variables listed in `.env.example`.
+
+---
+
+Designed and developed by **Nabila Anbari** · [LinkedIn](https://www.linkedin.com/in/nabila-anbari-dev) · [GitHub](https://github.com/nanbari)
