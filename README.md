@@ -24,7 +24,7 @@
 | Lesson builder: adding an activity | Editing an illustrated lesson |
 |---|---|
 | ![Choosing an activity: letters, illustrated lesson, video, multiple-choice quiz, matching, drag and drop, word order](docs/screenshot-lesson-builder.png) | ![Illustrated lesson editor: images, caption and recorded voice, activities reordered by drag and drop](docs/screenshot-lesson-editor.png) |
-| Letters, illustrated lessons, videos and five exercise types | Images, captions and the teacher's recorded voice; activities reordered by drag and drop or keyboard |
+| Letters, illustrated lessons, videos and four exercise types | Images, captions and the teacher's recorded voice; activities reordered by drag and drop or keyboard |
 
 **For pupils**
 - Personal dashboard with progress tracking
