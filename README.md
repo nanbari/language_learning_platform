@@ -4,7 +4,8 @@
 
 🌐 Live site: [monteetsouris.com](https://monteetsouris.com) · 🇫🇷 [Version française](README.fr.md)
 
-![Monte & Souris login page](docs/screenshot-login.png)
+![Teacher view: launching a live class with a lesson slideshow](docs/screenshot-live-class.png)
+*Teacher view: launching a live online class from a lesson slideshow*
 
 ## Features
 
