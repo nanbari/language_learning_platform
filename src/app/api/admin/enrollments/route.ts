@@ -8,7 +8,7 @@ import { serverError, warnOnce } from "@/server/errors";
 import { emailConfigured, sendEmail } from "@/server/email";
 import { loadInvitationTexts } from "@/server/emailTemplates";
 import { renderInvitationEmail } from "@/lib/invitationEmail";
-import { loadClassForEmail, studentGroup, type ClassForEmail } from "@/server/emailRecipients";
+import { loadClassForEmail, type ClassForEmail } from "@/server/emailRecipients";
 import { MAX_MEMBERS } from "@/lib/classes";
 
 const COLUMNS = "id, parent_name, email, phone, child_name, child_age, level, letters, known_letters, letter_forms, known_letter_forms, vocabulary, vocabulary_domains, vocabulary_other, status, created_at, handled_at, ended_at, student_id";
@@ -280,9 +280,7 @@ async function resend(req: NextRequest, id: string) {
   if (emailConfigured()) {
     const { texts, error: textsError } = await loadInvitationTexts();
     if (textsError) console.error("[enrollments] textes de l'e-mail illisibles, textes d'origine utilisés :", textsError);
-    const { group, error: groupError } = await studentGroup(student.id);
-    if (groupError) console.error("[enrollments] groupe de l'élève illisible, e-mail sans groupe :", groupError);
-    const mail = renderInvitationEmail(texts, { name: r.child_name, email, link: inviteLink, siteUrl: origin, group });
+    const mail = renderInvitationEmail(texts, { name: r.child_name, email, link: inviteLink, siteUrl: origin });
     if (await sendEmail({ to: email, ...mail })) {
       const sentAt = new Date().toISOString();
       const { error: trackError } = await db.from("welcome_emails").upsert({ request_id: r.id, sent_at: sentAt }, { onConflict: "request_id" });

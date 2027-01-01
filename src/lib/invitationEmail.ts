@@ -9,7 +9,7 @@
  * même rendu sert à l'aperçu dans le navigateur et à l'envoi.
  *
  * Mise en forme possible dans les textes : voir lib/emailFormat ({prénom},
- * {groupe}, {email}, **gras**, paragraphes).
+ * {email}, **gras**, paragraphes). Pas de phrase sur le groupe : choix de l'ASBL.
  */
 
 import {
@@ -25,8 +25,6 @@ export interface InvitationTexts {
   subject: string;
   heading: string;
   intro: string;
-  /** Paragraphe sur le groupe, quand l'élève est dans un groupe. */
-  groupText: string;
   buttonLabel: string;
   linkNote: string;
   loginTitle: string;
@@ -63,13 +61,6 @@ export const FIELD_GROUPS: { title: string; hint?: string; fields: FieldSpec[] }
       { key: "subject", label: "Objet de l'e-mail", kind: "line", required: true, max: 150 },
       { key: "heading", label: "Titre", kind: "line", required: true, max: 120 },
       { key: "intro", label: "Message d'accueil", kind: "text", required: true, max: 2000 },
-    ],
-  },
-  {
-    title: "Groupe de l'élève",
-    hint: "Affiché seulement si l'élève est dans un groupe ({groupe} = son nom). Vous pouvez y écrire la date et l'heure du premier cours.",
-    fields: [
-      { key: "groupText", label: "Texte", kind: "text", max: 1000 },
     ],
   },
   {
@@ -121,7 +112,6 @@ export const DEFAULT_INVITATION_TEXTS: InvitationTexts = {
   subject: "Bienvenue chez Monte & Souris",
   heading: "Bienvenue chez Monte & Souris",
   intro: "Bonjour,\n\nNous avons le plaisir d'accueillir **{prénom}** pour un cours d'essai. Son accès à la plateforme est ouvert : il ne reste qu'à choisir un mot de passe.",
-  groupText: "**{prénom}** fait partie du groupe **{groupe}**.",
   buttonLabel: "Choisir mon mot de passe",
   linkNote: "Ce lien ne sert qu'une fois et expire. S'il ne fonctionne plus, ouvrez la page de connexion et cliquez « Mot de passe oublié ? ».",
   loginTitle: "Se connecter ensuite",
@@ -178,7 +168,7 @@ export type { RenderedEmail };
 /**
  * Construit l'e-mail complet (objet, HTML, version texte) à partir des textes
  * et des données de la famille. Une ligne qui emploie une information
- * inconnue ({groupe} pour un élève sans groupe) est retirée.
+ * inconnue (par exemple {groupe}, jamais fourni ici) est retirée.
  */
 export function renderInvitationEmail(texts: InvitationTexts, vars: InvitationVars): RenderedEmail {
   const t = Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, dropUnknownLines(v, vars)])) as unknown as InvitationTexts;
@@ -191,7 +181,6 @@ export function renderInvitationEmail(texts: InvitationTexts, vars: InvitationVa
 
   const inner = `<h1 style="margin:0 0 16px;font-size:22px;line-height:30px;">${inline(t.heading, vars)}</h1>
 ${htmlParagraphs(t.intro, vars)}
-${htmlParagraphs(t.groupText, vars)}
 <p style="margin:24px 0;"><a href="${link}" style="display:inline-block;background:#46606E;color:#FFFFFF;text-decoration:none;font-weight:bold;padding:14px 22px;border-radius:12px;">${inline(t.buttonLabel, vars)}</a></p>
 ${htmlParagraphs(t.linkNote, vars, "margin:0 0 16px;font-size:14px;line-height:21px;color:#65675E;")}
 ${h2(t.loginTitle, vars)}
@@ -208,7 +197,6 @@ ${t.signoff ? htmlParagraphs(t.signoff, vars, "margin:28px 0 16px;") : ""}`;
   const text = [
     p(t.heading),
     p(t.intro),
-    p(t.groupText),
     `${p(t.buttonLabel)} : ${vars.link}`,
     p(t.linkNote),
     section(t.loginTitle, [p(t.loginText), `${vars.siteUrl}/login`].filter(Boolean).join("\n")),

@@ -195,14 +195,14 @@ describe("« Inscrit » avec un groupe", () => {
   const enrollIn = async (classId: string) => enrollmentsPost(await request("POST", "/api/admin/enrollments", { as: M, body: { id: NEW, action: "enroll", classId } }));
   const welcome = async () => enrollmentsPost(await request("POST", "/api/admin/enrollments", { as: M, body: { id: NEW, action: "resend" } }));
 
-  it("l'élève est ajouté au groupe, sans e-mail ; l'e-mail d'accueil envoyé ensuite nomme le groupe", async () => {
+  it("l'élève est ajouté au groupe, sans e-mail ; l'e-mail d'accueil ne parle pas du groupe", async () => {
     mail.configured = true;
     expect((await enrollIn(CLS)).status).toBe(200);
     const student = db.rows("enrollment_requests")[0].student_id;
     expect(db.rows("class_members")).toEqual([expect.objectContaining({ class_id: CLS, student_id: student })]);
     expect(mail.sent).toHaveLength(0);
     expect((await welcome()).status).toBe(200);
-    expect(mail.sent[0].html).toContain("fait partie du groupe <strong>Les débutants</strong>");
+    expect(mail.sent[0].html).not.toContain("Les débutants");
   });
 
   it("sans groupe : l'e-mail d'accueil n'a pas de paragraphe sur le groupe", async () => {
