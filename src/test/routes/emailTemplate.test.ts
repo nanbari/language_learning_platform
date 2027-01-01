@@ -128,3 +128,68 @@ describe("« Inscrit » avec l'envoi par le site", () => {
     expect(mail.sent).toHaveLength(0);
   });
 });
+
+describe("« Renvoyer l'e-mail » d'un enfant inscrit", () => {
+  const SIB = uuid(310);
+  const resendReq = async (id: string, as: typeof A = M) => enrollmentsPost(await request("POST", "/api/admin/enrollments", { as, body: { id, action: "resend" } }));
+
+  it("non admin : 403, aucun e-mail", async () => {
+    mail.configured = true;
+    await enroll();
+    mail.sent = [];
+    for (const who of [A, T]) expect((await resendReq(NEW, who)).status).toBe(403);
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it("l'e-mail d'accueil repart à l'adresse du compte, avec un nouveau lien ; rien ne change en base", async () => {
+    mail.configured = true;
+    await enroll();
+    mail.sent = [];
+    const before = db.snapshot();
+    const res = await resendReq(NEW);
+    expect(res.status).toBe(200);
+    expect((await json(res)).account).toEqual({ kind: "invited", email: "lea@example.be" });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].to).toBe("lea@example.be");
+    expect(mail.sent[0].html).toContain("type=recovery");
+    expect(mail.sent[0].html).toContain("Adam");
+    expect(db.snapshot()).toBe(before);
+  });
+
+  it("frère ou sœur rattaché : l'e-mail part à l'adresse du compte famille, au prénom de l'enfant", async () => {
+    mail.configured = true;
+    await enroll();
+    db.seed("enrollment_requests", [{
+      id: SIB, parent_name: "Léa Martin", email: "lea@example.be", phone: "+32 470 12 34 56", child_name: "Sara", child_age: 9,
+      status: "new", created_at: "2026-01-02T00:00:00Z", handled_at: null, handled_by: null, ended_at: null, student_id: null,
+    }]);
+    expect((await enrollmentsPost(await request("POST", "/api/admin/enrollments", { as: M, body: { id: SIB, action: "enroll" } }))).status).toBe(200);
+    mail.sent = [];
+    const res = await resendReq(SIB);
+    expect(res.status).toBe(200);
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].to).toBe("lea@example.be");
+    expect(mail.sent[0].html).toContain("Sara");
+  });
+
+  it("envoi non configuré ou échoué : le lien revient à l'admin", async () => {
+    await enroll();
+    let account = (await json(await resendReq(NEW))).account as { kind: string; inviteLink: string };
+    expect(account.kind).toBe("link");
+    expect(account.inviteLink).toContain("type=recovery");
+    mail.configured = true; mail.ok = false;
+    account = (await json(await resendReq(NEW))).account as typeof account;
+    expect(account.kind).toBe("link");
+  });
+
+  it("demande pas encore inscrite, inscription terminée ou inconnue : 404, aucun e-mail", async () => {
+    mail.configured = true;
+    expect((await resendReq(NEW)).status).toBe(404);
+    await enroll();
+    db.tables.set("enrollment_requests", db.rows("enrollment_requests").map((r) => ({ ...r, ended_at: "2026-06-01T00:00:00Z" })));
+    mail.sent = [];
+    expect((await resendReq(NEW)).status).toBe(404);
+    expect((await resendReq(uuid(999))).status).toBe(404);
+    expect(mail.sent).toHaveLength(0);
+  });
+});

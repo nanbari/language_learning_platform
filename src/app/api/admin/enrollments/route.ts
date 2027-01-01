@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/server/supabase";
 import { parseEnrollmentAction, type EnrollmentAccount, type EnrollmentRow } from "@/lib/enrollment";
 import { RESET_PAGE_PATH } from "@/lib/passwordReset";
-import { familyAliasEmail } from "@/lib/family";
+import { familyAliasEmail, isFamilyAlias } from "@/lib/family";
 import { requireAdmin } from "@/server/session";
 import { serverError } from "@/server/errors";
 import { emailConfigured, sendEmail } from "@/server/email";
@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
  *               et son compte élève est créé (voir enroll ci-dessous) ;
  *  - "close"  : famille recontactée, pas d'inscription ; effacée 6 mois plus tard ;
  *  - "end"    : l'enfant inscrit arrête les cours ; effacée un an plus tard.
+ *  - "resend" : renvoie l'e-mail d'accueil d'un enfant inscrit (voir resend ci-dessous).
  * Les effacements sont faits par la tâche planifiée de la base
  * (migration 2026-11-07_enrollment_requests_retention). Réservé aux administrateurs.
  *
@@ -72,6 +73,7 @@ export async function POST(req: NextRequest) {
   const now = new Date().toISOString();
 
   if (parsed.action === "enroll") return enroll(req, parsed.id, parsed.accountEmail, auth.user.id, now);
+  if (parsed.action === "resend") return resend(req, parsed.id);
 
   let query = supabaseAdmin().from("enrollment_requests")
     .update(parsed.action === "end"
@@ -223,6 +225,62 @@ async function enroll(req: NextRequest, id: string, accountEmail: string | undef
 
   const account: EnrollmentAccount = inviteLink ? { kind: "link", email, inviteLink } : { kind: "invited", email };
   return NextResponse.json({ request: updated as EnrollmentRow, account });
+}
+
+/**
+ * « Renvoyer l'e-mail » : pour un enfant inscrit (inscription en cours), un
+ * nouveau lien pour choisir le mot de passe, envoyé à l'adresse du compte —
+ * celle du compte famille pour un frère ou une sœur rattaché. Lien de
+ * récupération : il sert aussi bien à une famille qui n'a jamais ouvert le
+ * premier e-mail qu'à une famille qui a oublié son mot de passe. Rien n'est
+ * modifié en base. Sans envoi par le site (ou s'il échoue), le lien est rendu
+ * à l'admin.
+ *  200 { request, account }   account.kind : "invited" (e-mail parti) ou "link"
+ *  404 inscription introuvable, terminée, ou compte élève absent
+ *  409 profil sans adresse où écrire
+ */
+async function resend(req: NextRequest, id: string) {
+  const db = supabaseAdmin();
+  const NOT_ENROLLED = "Inscription introuvable ou terminée";
+
+  const { data: request, error: loadError } = await db.from("enrollment_requests")
+    .select(COLUMNS).eq("id", id).maybeSingle();
+  if (loadError) return serverError("/api/admin/enrollments resend load", loadError);
+  const r = request as EnrollmentRow | null;
+  if (!r || r.status !== "enrolled" || r.ended_at || !r.student_id) return NextResponse.json({ error: NOT_ENROLLED }, { status: 404 });
+
+  const { data: student, error: studentError } = await db.from("users")
+    .select("id, email, family_account_id").eq("id", r.student_id).maybeSingle();
+  if (studentError) return serverError("/api/admin/enrollments resend student", studentError);
+  if (!student) return NextResponse.json({ error: "Le compte élève de cette inscription n'existe plus." }, { status: 404 });
+
+  // Frère ou sœur rattaché : on écrit au compte famille, qui porte l'adresse et le mot de passe.
+  let email: string = student.email;
+  if (student.family_account_id) {
+    const { data: holder, error: holderError } = await db.from("users")
+      .select("email").eq("id", student.family_account_id).maybeSingle();
+    if (holderError) return serverError("/api/admin/enrollments resend holder", holderError);
+    if (!holder) return NextResponse.json({ error: "Le compte famille de cet élève n'existe plus." }, { status: 404 });
+    email = holder.email;
+  }
+  if (isFamilyAlias(email)) {
+    return NextResponse.json({ error: "Ce profil n'est rattaché à aucune adresse e-mail : rattachez-le d'abord au compte de sa famille." }, { status: 409 });
+  }
+
+  const origin = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || req.nextUrl.origin;
+  const link = await db.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: `${origin}${RESET_PAGE_PATH}` } });
+  const inviteLink = link.data?.properties?.action_link;
+  if (link.error || !inviteLink) return serverError("/api/admin/enrollments resend link", link.error ?? "lien absent");
+
+  if (emailConfigured()) {
+    const { texts, error: textsError } = await loadInvitationTexts();
+    if (textsError) console.error("[enrollments] textes de l'e-mail illisibles, textes d'origine utilisés :", textsError);
+    const mail = renderInvitationEmail(texts, { name: r.child_name, email, link: inviteLink, siteUrl: origin });
+    if (await sendEmail({ to: email, ...mail })) {
+      return NextResponse.json({ request: r, account: { kind: "invited", email } satisfies EnrollmentAccount });
+    }
+  }
+  return NextResponse.json({ request: r, account: { kind: "link", email, inviteLink } satisfies EnrollmentAccount });
 }
 
 /**

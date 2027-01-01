@@ -100,8 +100,11 @@ export type EnrollmentStatus = "new" | "enrolled" | "closed";
 export const RETENTION_CLOSED_MONTHS = 6;
 export const RETENTION_ENDED_MONTHS = 12;
 
-export const ENROLLMENT_ACTIONS = ["enroll", "close", "end"] as const;
-/** "enroll" : inscrit ; "close" : sans suite ; "end" : fin d'inscription d'un enfant inscrit. */
+export const ENROLLMENT_ACTIONS = ["enroll", "close", "end", "resend"] as const;
+/**
+ * "enroll" : inscrit ; "close" : sans suite ; "end" : fin d'inscription d'un enfant inscrit ;
+ * "resend" : renvoie à la famille d'un enfant inscrit l'e-mail d'accueil (nouveau lien pour choisir le mot de passe).
+ */
 export type EnrollmentAction = (typeof ENROLLMENT_ACTIONS)[number];
 
 interface ChildInput {

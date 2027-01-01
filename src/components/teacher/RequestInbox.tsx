@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, Inbox, Mail, Phone, UserMinus, X } from "lucide-react";
+import { Check, ChevronDown, Inbox, Mail, Phone, Send, UserMinus, X } from "lucide-react";
 import { decideEnrollment, fetchEnrollments } from "@/lib/api/enrollment";
 import { ApiError } from "@/lib/api/client";
 import {
@@ -153,6 +153,8 @@ export default function RequestInbox() {
   // Une décision à la fois : tous les boutons sont inactifs pendant un envoi (deux
   // « Inscrit » simultanés pour une fratrie créeraient deux fois le compte de la famille).
   const [busy, setBusy] = useState<string | null>(null);
+  /** Décision en cours d'envoi (libellé du bouton pendant l'attente). */
+  const [busyAction, setBusyAction] = useState<EnrollmentAction | null>(null);
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   /** Lien d'invitation à transmettre soi-même quand l'e-mail du compte élève n'est pas parti. */
   const [invite, setInvite] = useState<{ name: string; email: string; link: string } | null>(null);
@@ -177,6 +179,7 @@ export default function RequestInbox() {
   };
 
   const decide = (id: string, action: EnrollmentAction, accountEmail?: string) => run(id, async () => {
+    setBusyAction(action);
     setInvite(null);
     let result: Awaited<ReturnType<typeof decideEnrollment>>;
     try {
@@ -187,6 +190,13 @@ export default function RequestInbox() {
       throw err;
     }
     const { request: done, account } = result;
+    if (action === "resend" && account) {
+      if (account.kind === "link") {
+        setInvite({ name: done.child_name, email: account.email, link: account.inviteLink });
+        return `L'e-mail pour ${done.child_name} n'a pas pu être envoyé : transmettez le lien ci-dessous à la famille (${account.email}).`;
+      }
+      return `E-mail renvoyé à ${account.email} pour ${done.child_name}, avec un nouveau lien pour choisir le mot de passe. Pensez à leur dire de regarder aussi dans les courriers indésirables.`;
+    }
     if (action === "enroll" && account) {
       setAltEmail(null);
       setPending((prev) => (Array.isArray(prev) ? prev.filter((r) => r.id !== done.id) : prev));
@@ -270,7 +280,7 @@ export default function RequestInbox() {
         title="Élèves inscrits"
         items={enrolled}
         done
-        help="Les coordonnées des familles inscrites restent ici tant que l'élève suit les cours. Quand il arrête, cliquez « Fin d'inscription » : la demande est effacée automatiquement un an plus tard."
+        help="Les coordonnées des familles inscrites restent ici tant que l'élève suit les cours. Une famille n'a pas reçu l'e-mail (ou a oublié son mot de passe) ? Cliquez « Renvoyer l'e-mail » : elle reçoit un nouveau lien pour choisir son mot de passe. Quand l'élève arrête, cliquez « Fin d'inscription » : la demande est effacée automatiquement un an plus tard."
       >
         {enrolled === "error" && <InlineNotice tone="error">Les élèves inscrits n&apos;ont pas pu être chargés. Rechargez la page.</InlineNotice>}
         {Array.isArray(enrolled) && enrolled.length > 0 && (
@@ -278,9 +288,16 @@ export default function RequestInbox() {
             {enrolled.map((r) => (
               <EnrollmentItem key={r.id} r={r}>
                 {!r.ended_at && (
-                  <Button variant="secondary" onClick={() => decide(r.id, "end")} disabled={busy !== null}>
-                    <UserMinus size={18} strokeWidth={ICON_STROKE} aria-hidden="true" /> {busy === r.id ? "Enregistrement…" : "Fin d'inscription"}
-                  </Button>
+                  <div className="flex flex-wrap gap-2 sm:justify-end">
+                    {r.student_id && (
+                      <Button variant="secondary" onClick={() => decide(r.id, "resend")} disabled={busy !== null}>
+                        <Send size={18} strokeWidth={ICON_STROKE} aria-hidden="true" /> {busy === r.id && busyAction === "resend" ? "Envoi…" : "Renvoyer l'e-mail"}
+                      </Button>
+                    )}
+                    <Button variant="secondary" onClick={() => decide(r.id, "end")} disabled={busy !== null}>
+                      <UserMinus size={18} strokeWidth={ICON_STROKE} aria-hidden="true" /> {busy === r.id && busyAction === "end" ? "Enregistrement…" : "Fin d'inscription"}
+                    </Button>
+                  </div>
                 )}
               </EnrollmentItem>
             ))}
