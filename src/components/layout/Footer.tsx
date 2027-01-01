@@ -7,7 +7,7 @@ const navigation = [
   ["Nos cours", "/courses"],
   ["Notre approche", "/about"],
   ["Actualités", "/news"],
-  ["Contact", "/contact"],
+  ["Contact", "/#contact"],
 ];
 
 const platform = [
