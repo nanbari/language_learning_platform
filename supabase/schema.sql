@@ -247,3 +247,14 @@ create table public.email_templates (
 
 -- Lue et écrite uniquement par les routes serveur (client service-role).
 alter table public.email_templates enable row level security;
+
+-- ─────────────────────────────────────────────────────────────
+-- Suivi de l'e-mail d'accueil (envoyé par l'admin depuis « Élèves inscrits ») :
+-- date du dernier envoi par demande. Migration 2027-01-01.
+-- ─────────────────────────────────────────────────────────────
+create table public.welcome_emails (
+  request_id uuid primary key references public.enrollment_requests(id) on delete cascade,
+  sent_at timestamptz not null default now()
+);
+
+alter table public.welcome_emails enable row level security;

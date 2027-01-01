@@ -30,12 +30,12 @@ export async function fetchEnrollments(): Promise<EnrollmentLists> {
 /**
  * Décision de l'admin sur une demande : inscrit, sans suite, ou fin d'inscription.
  * « Inscrit » crée aussi le compte élève (`account`) ; `accountEmail` remplace
- * l'adresse de la demande quand celle-ci est déjà prise (refus 409).
+ * l'adresse de la demande quand celle-ci est déjà prise (refus 409) ; `classId` place l'élève dans un groupe.
  */
-export async function decideEnrollment(id: string, action: EnrollmentAction, accountEmail?: string): Promise<{ request: EnrollmentRow; account?: EnrollmentAccount }> {
+export async function decideEnrollment(id: string, action: EnrollmentAction, accountEmail?: string, classId?: string): Promise<{ request: EnrollmentRow; account?: EnrollmentAccount }> {
   return jsonOrThrow<{ request: EnrollmentRow; account?: EnrollmentAccount }>(await fetch("/api/admin/enrollments", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(accountEmail ? { id, action, accountEmail } : { id, action }),
+    body: JSON.stringify({ id, action, ...(accountEmail ? { accountEmail } : {}), ...(classId ? { classId } : {}) }),
   }));
 }

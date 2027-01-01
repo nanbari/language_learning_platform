@@ -4,10 +4,12 @@ import { parseEnrollmentAction, type EnrollmentAccount, type EnrollmentRow } fro
 import { RESET_PAGE_PATH } from "@/lib/passwordReset";
 import { familyAliasEmail, isFamilyAlias } from "@/lib/family";
 import { requireAdmin } from "@/server/session";
-import { serverError } from "@/server/errors";
+import { serverError, warnOnce } from "@/server/errors";
 import { emailConfigured, sendEmail } from "@/server/email";
 import { loadInvitationTexts } from "@/server/emailTemplates";
 import { renderInvitationEmail } from "@/lib/invitationEmail";
+import { loadClassForEmail, studentGroup, type ClassForEmail } from "@/server/emailRecipients";
+import { MAX_MEMBERS } from "@/lib/classes";
 
 const COLUMNS = "id, parent_name, email, phone, child_name, child_age, level, letters, known_letters, letter_forms, known_letter_forms, vocabulary, vocabulary_domains, vocabulary_other, status, created_at, handled_at, ended_at, student_id";
 
@@ -40,9 +42,21 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     pending: (pending.data ?? []) as EnrollmentRow[],
-    enrolled: (enrolled.data ?? []) as EnrollmentRow[],
+    enrolled: await withWelcome((enrolled.data ?? []) as EnrollmentRow[]),
     closed: (closed.data ?? []) as EnrollmentRow[],
   });
+}
+
+/** Ajoute aux inscrits la date du dernier e-mail d'accueil (table welcome_emails) ; sans la table, rien n'est ajouté. */
+async function withWelcome(rows: EnrollmentRow[]): Promise<EnrollmentRow[]> {
+  if (!rows.length) return rows;
+  const { data, error } = await supabaseAdmin().from("welcome_emails").select("request_id, sent_at").in("request_id", rows.map((r) => r.id));
+  if (error) {
+    warnOnce(`[enrollments] suivi de l'e-mail d'accueil indisponible (migration 2027-01-01_welcome_emails ?) : ${error.message ?? error}`);
+    return rows;
+  }
+  const sent = new Map(((data ?? []) as { request_id: string; sent_at: string }[]).map((w) => [w.request_id, w.sent_at]));
+  return rows.map((r) => ({ ...r, welcome_sent_at: sent.get(r.id) ?? null }));
 }
 
 /**
@@ -72,7 +86,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const now = new Date().toISOString();
 
-  if (parsed.action === "enroll") return enroll(req, parsed.id, parsed.accountEmail, auth.user.id, now);
+  if (parsed.action === "enroll") return enroll(req, parsed.id, parsed.accountEmail, parsed.classId, auth.user.id, now);
   if (parsed.action === "resend") return resend(req, parsed.id);
 
   let query = supabaseAdmin().from("enrollment_requests")
@@ -99,23 +113,31 @@ export async function POST(req: NextRequest) {
  * Le compte (Supabase Auth + profil `users`, rôle élève fixé ici, jamais lu
  * dans la requête) est créé sans mot de passe, au prénom de l'enfant et à
  * l'adresse de la demande — ou à `accountEmail` si l'admin en indique une
- * autre. L'e-mail d'accueil part par le site (server/email, textes
- * modifiables sur /teacher/emails) quand l'envoi est configuré, sinon par
- * Supabase Auth (son propre modèle) ; le lien mène à
- * /reinitialiser-mot-de-passe, où la famille choisit le mot de passe. Si
- * l'e-mail ne part pas (SMTP absent, limite d'envoi…), le lien est rendu à
- * l'admin pour qu'il le transmette lui-même.
+ * autre. AUCUN e-mail ne part ici : l'admin envoie l'e-mail d'accueil quand
+ * il le décide, depuis « Élèves inscrits » (action "resend" ci-dessous).
  *
  * Fratrie : si l'adresse de la demande porte déjà le compte élève d'un frère
  * ou d'une sœur, l'enfant est rattaché à ce compte famille (enrollInFamily).
+ *
+ * Groupe (`classId`, facultatif) : l'élève y est ajouté avec son compte.
  *
  * Une demande n'est « inscrite » que si le compte existe : adresse prise par
  * un autre compte (enseignant, adresse saisie déjà utilisée) → 409 et rien ne
  * change ; échec en cours de route → le compte créé à l'instant est défait et
  * la demande reste à traiter.
  */
-async function enroll(req: NextRequest, id: string, accountEmail: string | undefined, adminId: string, now: string) {
+async function enroll(req: NextRequest, id: string, accountEmail: string | undefined, classId: string | undefined, adminId: string, now: string) {
   const db = supabaseAdmin();
+
+  // Groupe choisi : vérifié avant de créer quoi que ce soit.
+  let cls: ClassForEmail | null = null;
+  if (classId) {
+    const loaded = await loadClassForEmail(classId);
+    if (loaded.error) return serverError("/api/admin/enrollments classError", loaded.error);
+    if (!loaded.cls) return NextResponse.json({ error: "Groupe introuvable" }, { status: 404 });
+    if (loaded.cls.memberCount >= MAX_MEMBERS) return NextResponse.json({ error: `Le groupe « ${loaded.cls.name} » est complet (${MAX_MEMBERS} élèves).` }, { status: 400 });
+    cls = loaded.cls;
+  }
 
   const { data: pending, error: loadError } = await db.from("enrollment_requests")
     .select("id, email, child_name, status").eq("id", id).maybeSingle();
@@ -137,7 +159,7 @@ async function enroll(req: NextRequest, id: string, accountEmail: string | undef
     // elle-même (pas une adresse saisie par l'admin), et jamais sur le compte
     // d'un enseignant ou d'un admin : là, il faut une autre adresse.
     if (!accountEmail && existing.role === "student" && existing.is_admin !== true) {
-      return enrollInFamily(id, name, email, existing.id, adminId, now);
+      return enrollInFamily(id, name, email, existing.id, cls, adminId, now);
     }
     return taken();
   }
@@ -148,35 +170,20 @@ async function enroll(req: NextRequest, id: string, accountEmail: string | undef
   const redirectTo = `${origin}${RESET_PAGE_PATH}`;
   const data = { name, role: "student" };
 
-  // Le site envoie-t-il lui-même l'e-mail (textes modifiables par les admins) ?
-  // Alors Supabase ne fait que fournir le lien, et l'e-mail part une fois
-  // l'inscription enregistrée. Sinon, Supabase envoie son propre modèle.
-  const siteSends = emailConfigured();
-
-  // 1. Invitation envoyée par e-mail par Supabase (si le site n'envoie pas).
-  let userId: string;
-  let inviteLink: string | null = null;
+  // Compte Auth créé sans e-mail (le lien produit ici n'est pas envoyé ; l'e-mail
+  // d'accueil en créera un nouveau quand l'admin l'enverra).
   let createdHere = true;
-  const invited = siteSends ? null : await db.auth.admin.inviteUserByEmail(email, { data, redirectTo });
-  if (invited?.data.user && !invited.error) {
-    userId = invited.data.user.id;
-  } else {
-    if (invited?.error?.status === 422 && EXISTS_RE.test(invited.error.message)) return taken();
-    if (invited) console.error("[enrollments] invitation non envoyée :", invited.error?.message ?? "envoi impossible");
-
-    // 2. Lien d'invitation : envoyé par le site, ou à défaut transmis par l'admin.
-    let link = await db.auth.admin.generateLink({ type: "invite", email, options: { data, redirectTo } });
-    if (link.error && EXISTS_RE.test(link.error.message)) {
-      // Compte Auth resté sans profil (invitation interrompue) : lien pour y choisir un mot de passe.
-      createdHere = false;
-      link = await db.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo } });
-    }
-    if (link.error || !link.data.user || !link.data.properties?.action_link) {
-      return serverError("/api/admin/enrollments linkError", link.error ?? "lien d'invitation absent");
-    }
-    userId = link.data.user.id;
-    inviteLink = link.data.properties.action_link;
+  let link = await db.auth.admin.generateLink({ type: "invite", email, options: { data, redirectTo } });
+  if (link.error && EXISTS_RE.test(link.error.message)) {
+    // Compte Auth déjà là sans profil (invitation interrompue, frère ou sœur inscrit au même instant).
+    createdHere = false;
+    link = await db.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo } });
   }
+  if (link.error || !link.data.user) return serverError("/api/admin/enrollments linkError", link.error ?? "compte non créé");
+  // Compte déjà activé par quelqu'un (mot de passe choisi) : l'adresse est prise,
+  // on ne s'en empare pas. Seul un compte jamais activé (invitation en attente) est repris.
+  if (!createdHere && (link.data.user as { email_confirmed_at?: string | null }).email_confirmed_at) return taken();
+  const userId = link.data.user.id;
 
   // Défait ce qui vient d'être créé, pour que l'admin puisse réessayer.
   const undo = async (profile: boolean) => {
@@ -194,12 +201,20 @@ async function enroll(req: NextRequest, id: string, accountEmail: string | undef
       const { data: owner, error: ownerError } = await db.from("users").select("id, role, is_admin").eq("id", userId).maybeSingle();
       if (ownerError) return serverError("/api/admin/enrollments ownerError", ownerError);
       if (owner && !accountEmail && owner.role === "student" && owner.is_admin !== true) {
-        return enrollInFamily(id, name, email, owner.id, adminId, now);
+        return enrollInFamily(id, name, email, owner.id, cls, adminId, now);
       }
       return taken();
     }
     await undo(false);
     return serverError("/api/admin/enrollments profileError", profileError);
+  }
+
+  if (cls) {
+    const { error: memberError } = await db.from("class_members").insert({ class_id: cls.id, student_id: userId });
+    if (memberError) {
+      await undo(true);
+      return serverError("/api/admin/enrollments memberError", memberError);
+    }
   }
 
   // La demande n'est marquée que si elle est toujours à traiter (décision concurrente d'un autre admin).
@@ -213,28 +228,18 @@ async function enroll(req: NextRequest, id: string, accountEmail: string | undef
     return NextResponse.json({ error: NOT_PENDING }, { status: 404 });
   }
 
-  // 3. E-mail d'accueil envoyé par le site, avec les textes choisis par les
-  // admins, seulement maintenant que l'inscription est enregistrée (jamais de
-  // lien vers un compte défait). S'il ne part pas, le lien revient à l'admin.
-  if (siteSends && inviteLink) {
-    const { texts, error: textsError } = await loadInvitationTexts();
-    if (textsError) console.error("[enrollments] textes de l'e-mail illisibles, textes d'origine utilisés :", textsError);
-    const mail = renderInvitationEmail(texts, { name, email, link: inviteLink, siteUrl: origin });
-    if (await sendEmail({ to: email, ...mail })) inviteLink = null;
-  }
-
-  const account: EnrollmentAccount = inviteLink ? { kind: "link", email, inviteLink } : { kind: "invited", email };
+  const account: EnrollmentAccount = { kind: "created", email };
   return NextResponse.json({ request: updated as EnrollmentRow, account });
 }
 
 /**
- * « Renvoyer l'e-mail » : pour un enfant inscrit (inscription en cours), un
+ * « Envoyer l'e-mail d'accueil » : pour un enfant inscrit (inscription en cours), un
  * nouveau lien pour choisir le mot de passe, envoyé à l'adresse du compte —
  * celle du compte famille pour un frère ou une sœur rattaché. Lien de
  * récupération : il sert aussi bien à une famille qui n'a jamais ouvert le
- * premier e-mail qu'à une famille qui a oublié son mot de passe. Rien n'est
- * modifié en base. Sans envoi par le site (ou s'il échoue), le lien est rendu
- * à l'admin.
+ * premier e-mail qu'à une famille qui a oublié son mot de passe. Seule la date
+ * d'envoi est notée (welcome_emails). Sans envoi par le site (ou s'il échoue),
+ * le lien est rendu à l'admin.
  *  200 { request, account }   account.kind : "invited" (e-mail parti) ou "link"
  *  404 inscription introuvable, terminée, ou compte élève absent
  *  409 profil sans adresse où écrire
@@ -275,9 +280,14 @@ async function resend(req: NextRequest, id: string) {
   if (emailConfigured()) {
     const { texts, error: textsError } = await loadInvitationTexts();
     if (textsError) console.error("[enrollments] textes de l'e-mail illisibles, textes d'origine utilisés :", textsError);
-    const mail = renderInvitationEmail(texts, { name: r.child_name, email, link: inviteLink, siteUrl: origin });
+    const { group, error: groupError } = await studentGroup(student.id);
+    if (groupError) console.error("[enrollments] groupe de l'élève illisible, e-mail sans groupe :", groupError);
+    const mail = renderInvitationEmail(texts, { name: r.child_name, email, link: inviteLink, siteUrl: origin, group });
     if (await sendEmail({ to: email, ...mail })) {
-      return NextResponse.json({ request: r, account: { kind: "invited", email } satisfies EnrollmentAccount });
+      const sentAt = new Date().toISOString();
+      const { error: trackError } = await db.from("welcome_emails").upsert({ request_id: r.id, sent_at: sentAt }, { onConflict: "request_id" });
+      if (trackError) warnOnce(`[enrollments] envoi de l'e-mail d'accueil non noté : ${trackError.message ?? trackError}`);
+      return NextResponse.json({ request: { ...r, welcome_sent_at: trackError ? r.welcome_sent_at : sentAt }, account: { kind: "invited", email } satisfies EnrollmentAccount });
     }
   }
   return NextResponse.json({ request: r, account: { kind: "link", email, inviteLink } satisfies EnrollmentAccount });
@@ -290,7 +300,7 @@ async function resend(req: NextRequest, id: string) {
  * l'adresse et le mot de passe du parent, en choisissant le prénom. Aucun
  * e-mail n'est envoyé (la famille a déjà reçu celui du premier enfant).
  */
-async function enrollInFamily(id: string, name: string, familyEmail: string, familyAccountId: string, adminId: string, now: string) {
+async function enrollInFamily(id: string, name: string, familyEmail: string, familyAccountId: string, cls: ClassForEmail | null, adminId: string, now: string) {
   const db = supabaseAdmin();
   const email = familyAliasEmail(crypto.randomUUID());
 
@@ -312,6 +322,14 @@ async function enrollInFamily(id: string, name: string, familyEmail: string, fam
   if (profileError) {
     await undo(false);
     return serverError("/api/admin/enrollments profileError", profileError);
+  }
+
+  if (cls) {
+    const { error: memberError } = await db.from("class_members").insert({ class_id: cls.id, student_id: userId });
+    if (memberError) {
+      await undo(true);
+      return serverError("/api/admin/enrollments memberError", memberError);
+    }
   }
 
   const { data: updated, error: updateError } = await db.from("enrollment_requests")

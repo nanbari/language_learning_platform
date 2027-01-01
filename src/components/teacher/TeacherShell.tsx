@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  BookOpen, ChartNoAxesColumn, LayoutDashboard, LogOut, Mail, Menu, Mic, Presentation, Users, UsersRound, X,
+  BookOpen, ChartNoAxesColumn, LayoutDashboard, LogOut, Mail, MailPlus, Menu, Mic, Presentation, Users, UsersRound, X,
   type LucideIcon,
 } from "lucide-react";
 import { BrandMark, Wordmark } from "@/components/ui/BrandMark";
@@ -30,6 +30,7 @@ const NAV: NavGroup[] = [
     label: "Administration", adminOnly: true, items: [
       { href: "/teacher/equipe", label: "Équipe enseignante", icon: UsersRound },
       { href: "/teacher/emails", label: "E-mail d'accueil", icon: Mail },
+      { href: "/teacher/messages", label: "Envoyer un e-mail", icon: MailPlus },
     ],
   },
 ];

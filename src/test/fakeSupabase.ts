@@ -20,6 +20,7 @@ const PRIMARY_KEYS: Record<string, string[]> = {
   vocab_sounds: ["word_id"],
   letter_sounds: ["letter_id"],
   email_templates: ["key"],
+  welcome_emails: ["request_id"],
 };
 
 /** Nom au singulier pour la relation inverse : classes → class_id. */
@@ -256,7 +257,10 @@ export function fakeClient(db: FakeDb) {
             if (type === "invite" && known) return { data: { user: null, properties: null }, error: { status: 422, message: "A user with this email address has already been registered" } };
             if (type === "recovery" && !known) return { data: { user: null, properties: null }, error: { status: 404, message: "User not found" } };
             const id = known ?? db.createAuthUser(email);
-            return { data: { user: { id, email }, properties: { action_link: `https://auth.test.invalid/verify?type=${type}&email=${encodeURIComponent(email)}` } }, error: null };
+            // Comme Supabase : un compte créé par lien d'invitation reste « invité » (non confirmé) tant que le lien n'est pas ouvert.
+            if (type === "invite") db.invited.add(email);
+            const email_confirmed_at = db.invited.has(email) ? null : "2026-01-01T00:00:00Z";
+            return { data: { user: { id, email, email_confirmed_at }, properties: { action_link: `https://auth.test.invalid/verify?type=${type}&email=${encodeURIComponent(email)}` } }, error: null };
           }
           const user = (db.tables.get("users") ?? []).find((u) => u.email === email);
           if (!db.authLinks || !user) return { data: { properties: null }, error: { message: "User not found" } };

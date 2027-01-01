@@ -40,6 +40,8 @@ export default function EmailsPage() {
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   // L'aperçu n'est rendu qu'après le chargement côté navigateur : window existe alors.
   const origin = typeof window === "undefined" ? "" : window.location.origin;
+  /** Aperçu avec un groupe d'exemple (paragraphe « Groupe de l'élève » visible). */
+  const [withGroup, setWithGroup] = useState(true);
   useEffect(() => {
     if (!isAdmin) return;
     fetchInvitationTemplate()
@@ -50,8 +52,11 @@ export default function EmailsPage() {
   const loaded = data && "texts" in data ? data : null;
   const check = useMemo(() => (draft ? parseInvitationTexts(draft) : null), [draft]);
   const preview = useMemo(() => (draft
-    ? renderInvitationEmail(check?.ok ? check.value : draft, { name: "Adam", email: "parent@exemple.be", link: "#", siteUrl: origin })
-    : null), [draft, check, origin]);
+    ? renderInvitationEmail(check?.ok ? check.value : draft, {
+      name: "Adam", email: "parent@exemple.be", link: "#", siteUrl: origin,
+      group: withGroup ? { name: "Les débutants" } : null,
+    })
+    : null), [draft, check, origin, withGroup]);
   const dirty = !!(loaded && draft && !same(loaded.texts, draft));
 
   const set = (key: keyof InvitationTexts, v: string) => { setDraft((d) => (d ? { ...d, [key]: v } : d)); setMessage(null); };
@@ -107,7 +112,8 @@ export default function EmailsPage() {
             <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
               <form className="ms-panel flex flex-col gap-6 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
                 <InlineNotice>
-                  Écrivez <strong>{"{prénom}"}</strong> pour le prénom de l&apos;élève et <strong>{"{email}"}</strong> pour l&apos;adresse de connexion.
+                  Variables : <strong>{"{prénom}"}</strong> (prénom de l&apos;élève), <strong>{"{email}"}</strong> (adresse de connexion),
+                  et <strong>{"{groupe}"}</strong> (nom du groupe de l&apos;élève, s&apos;il en a un).
                   Entourez un mot de <strong>**deux étoiles**</strong> pour le mettre en gras. Une ligne vide commence un nouveau paragraphe.
                 </InlineNotice>
                 {FIELD_GROUPS.map((g) => (
@@ -137,6 +143,10 @@ export default function EmailsPage() {
                 <div className="border-b border-ms-line px-4 py-3 sm:px-5">
                   <h2 id="apercu" className="font-semibold">Aperçu</h2>
                   <p className="text-sm text-ms-muted">Exemple pour l&apos;élève « Adam ». Objet : <span className="text-ms-ink">{preview.subject}</span></p>
+                  <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                    <input type="checkbox" checked={withGroup} onChange={(e) => setWithGroup(e.target.checked)} className="h-5 w-5 accent-[var(--ms-primary)]" />
+                    Élève dans un groupe (exemple : « Les débutants »)
+                  </label>
                 </div>
                 {/* sandbox sans droit : l'aperçu ne peut ni exécuter de script ni ouvrir de lien. */}
                 <iframe title="Aperçu de l'e-mail d'accueil" srcDoc={preview.html} sandbox="" className="h-[70vh] w-full bg-white" />

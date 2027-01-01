@@ -14,7 +14,7 @@ export { isUuid };
 export const MAX_CLASS_NAME = 60;
 /** Au-delà, un cours resté « en direct » (onglet fermé sans quitter) est considéré terminé. */
 export const LIVE_MAX_HOURS = 6;
-const MAX_MEMBERS = 50;
+export const MAX_MEMBERS = 50;
 
 /** Jours de la semaine, lundi en premier : `ClassSchedule.day` vaut l'indice + 1. */
 export const WEEKDAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"] as const;

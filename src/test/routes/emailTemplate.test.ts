@@ -10,22 +10,35 @@ const mail = vi.hoisted(() => ({ configured: false, ok: true, sent: [] as { to: 
 vi.mock("@/server/email", () => ({
   emailConfigured: () => mail.configured,
   sendEmail: async (m: { to: string; subject: string; html: string; text: string }) => { if (!mail.configured || !mail.ok) return false; mail.sent.push(m); return true; },
+  sendEmails: async (ms: { to: string; subject: string; html: string; text: string }[]) => ms.map((m) => { if (!mail.configured || !mail.ok) return false; mail.sent.push(m); return true; }),
 }));
 
 import { GET, PUT, POST } from "@/app/api/admin/email-template/route";
-import { POST as enrollmentsPost } from "@/app/api/admin/enrollments/route";
+import { GET as enrollmentsGet, POST as enrollmentsPost } from "@/app/api/admin/enrollments/route";
+import { POST as messagesPost } from "@/app/api/admin/messages/route";
 
 const db = fakeDb();
 const A = makeUser(1, "student", false, "Amina");
 const T = makeUser(10, "teacher", false, "M. Uzun");
 const M = makeUser(20, "teacher", true, "Mme Tahar");
 const NEW = uuid(300);
+const CLS = uuid(400);
+const BARE = uuid(401);
 
 beforeEach(() => {
   db.reset();
   mail.configured = false; mail.ok = true; mail.sent = [];
   db.seed("users", [A, T, M].map((u) => profileRow(u)));
   db.seed("email_templates", []);
+  db.seed("class_members", []);
+  db.seed("welcome_emails", []);
+  db.seed("classes", [{
+    id: CLS, teacher_id: M.id, name: "Les débutants", schedule_day: 3, schedule_start: "14:00", schedule_minutes: 60, start_date: "2027-01-06",
+    created_at: "2026-01-01T00:00:00Z",
+  }, {
+    id: BARE, teacher_id: M.id, name: "Sans horaire", schedule_day: null, schedule_start: null, schedule_minutes: null, start_date: null,
+    created_at: "2026-01-01T00:00:00Z",
+  }]);
   db.seed("enrollment_requests", [{
     id: NEW, parent_name: "Léa Martin", email: "lea@example.be", phone: "+32 470 12 34 56", child_name: "Adam", child_age: 7,
     status: "new", created_at: "2026-01-01T00:00:00Z", handled_at: null, handled_by: null, ended_at: null, student_id: null,
@@ -90,46 +103,18 @@ describe("/api/admin/email-template — administrateurs seulement", () => {
   });
 });
 
-describe("« Inscrit » avec l'envoi par le site", () => {
-  it("l'e-mail part par le site avec les textes enregistrés et le lien personnel ; Supabase n'envoie rien", async () => {
+describe("« Inscrit » n'envoie aucun e-mail", () => {
+  it("même quand l'envoi par le site est configuré : compte créé, rien n'est envoyé", async () => {
     mail.configured = true;
-    await put({ texts: { ...D, subject: "Coucou {prénom}" } });
     const res = await enroll();
     expect(res.status).toBe(200);
-    expect((await json(res)).account).toEqual({ kind: "invited", email: "lea@example.be" });
+    expect((await json(res)).account).toEqual({ kind: "created", email: "lea@example.be" });
+    expect(mail.sent).toHaveLength(0);
     expect(db.invitations).toHaveLength(0);
-    expect(mail.sent).toHaveLength(1);
-    expect(mail.sent[0]).toMatchObject({ to: "lea@example.be", subject: "Coucou Adam" });
-    expect(mail.sent[0].html).toContain("type=invite");
-  });
-
-  it("e-mail non parti : inscription faite quand même, le lien revient à l'admin", async () => {
-    mail.configured = true; mail.ok = false;
-    const res = await enroll();
-    expect(res.status).toBe(200);
-    const account = (await json(res)).account as { kind: string; inviteLink: string };
-    expect(account.kind).toBe("link");
-    expect(account.inviteLink).toContain("type=invite");
-    expect(db.rows("enrollment_requests")[0].status).toBe("enrolled");
-  });
-
-  it("échec en cours de route : aucun e-mail n'est parti vers un compte défait", async () => {
-    mail.configured = true;
-    db.failNext("enrollment_requests", "update");
-    expect((await enroll()).status).toBe(500);
-    expect(mail.sent).toHaveLength(0);
-    expect(db.authUsers.size).toBe(0);
-  });
-
-  it("envoi non configuré : Supabase envoie son modèle, comme avant", async () => {
-    const res = await enroll();
-    expect(res.status).toBe(200);
-    expect(db.invitations).toHaveLength(1);
-    expect(mail.sent).toHaveLength(0);
   });
 });
 
-describe("« Renvoyer l'e-mail » d'un enfant inscrit", () => {
+describe("« Envoyer l'e-mail d'accueil » à un enfant inscrit", () => {
   const SIB = uuid(310);
   const resendReq = async (id: string, as: typeof A = M) => enrollmentsPost(await request("POST", "/api/admin/enrollments", { as, body: { id, action: "resend" } }));
 
@@ -141,19 +126,31 @@ describe("« Renvoyer l'e-mail » d'un enfant inscrit", () => {
     expect(mail.sent).toHaveLength(0);
   });
 
-  it("l'e-mail d'accueil repart à l'adresse du compte, avec un nouveau lien ; rien ne change en base", async () => {
+  it("l'e-mail d'accueil part à l'adresse du compte, avec le lien ; seule la date d'envoi est notée", async () => {
     mail.configured = true;
     await enroll();
-    mail.sent = [];
-    const before = db.snapshot();
+    const before = db.rows("users").length;
     const res = await resendReq(NEW);
     expect(res.status).toBe(200);
-    expect((await json(res)).account).toEqual({ kind: "invited", email: "lea@example.be" });
+    const body = await json(res) as unknown as { account: unknown; request: { welcome_sent_at: string } };
+    expect(body.account).toEqual({ kind: "invited", email: "lea@example.be" });
+    expect(body.request.welcome_sent_at).toBeTruthy();
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0].to).toBe("lea@example.be");
     expect(mail.sent[0].html).toContain("type=recovery");
     expect(mail.sent[0].html).toContain("Adam");
-    expect(db.snapshot()).toBe(before);
+    expect(db.rows("users")).toHaveLength(before);
+    expect(db.rows("welcome_emails")).toEqual([expect.objectContaining({ request_id: NEW })]);
+
+    // La liste des inscrits l'indique.
+    const list = await json(await enrollmentsGet(await request("GET", "/api/admin/enrollments", { as: M }))) as unknown as { enrolled: { id: string; welcome_sent_at: string | null }[] };
+    expect(list.enrolled.find((r) => r.id === NEW)!.welcome_sent_at).toBeTruthy();
+  });
+
+  it("jamais envoyé : la liste des inscrits le dit", async () => {
+    await enroll();
+    const list = await json(await enrollmentsGet(await request("GET", "/api/admin/enrollments", { as: M }))) as unknown as { enrolled: { id: string; welcome_sent_at: string | null }[] };
+    expect(list.enrolled.find((r) => r.id === NEW)!.welcome_sent_at).toBeNull();
   });
 
   it("frère ou sœur rattaché : l'e-mail part à l'adresse du compte famille, au prénom de l'enfant", async () => {
@@ -191,5 +188,108 @@ describe("« Renvoyer l'e-mail » d'un enfant inscrit", () => {
     expect((await resendReq(NEW)).status).toBe(404);
     expect((await resendReq(uuid(999))).status).toBe(404);
     expect(mail.sent).toHaveLength(0);
+  });
+});
+
+describe("« Inscrit » avec un groupe", () => {
+  const enrollIn = async (classId: string) => enrollmentsPost(await request("POST", "/api/admin/enrollments", { as: M, body: { id: NEW, action: "enroll", classId } }));
+  const welcome = async () => enrollmentsPost(await request("POST", "/api/admin/enrollments", { as: M, body: { id: NEW, action: "resend" } }));
+
+  it("l'élève est ajouté au groupe, sans e-mail ; l'e-mail d'accueil envoyé ensuite nomme le groupe", async () => {
+    mail.configured = true;
+    expect((await enrollIn(CLS)).status).toBe(200);
+    const student = db.rows("enrollment_requests")[0].student_id;
+    expect(db.rows("class_members")).toEqual([expect.objectContaining({ class_id: CLS, student_id: student })]);
+    expect(mail.sent).toHaveLength(0);
+    expect((await welcome()).status).toBe(200);
+    expect(mail.sent[0].html).toContain("fait partie du groupe <strong>Les débutants</strong>");
+  });
+
+  it("sans groupe : l'e-mail d'accueil n'a pas de paragraphe sur le groupe", async () => {
+    mail.configured = true;
+    await enroll();
+    await welcome();
+    expect(mail.sent[0].html).not.toContain("fait partie du groupe");
+    expect(mail.sent[0].html).not.toContain("{groupe}");
+  });
+
+  it("groupe inconnu : 404 et rien n'est créé", async () => {
+    const before = db.snapshot();
+    expect((await enrollIn(uuid(499))).status).toBe(404);
+    expect(db.snapshot()).toBe(before);
+  });
+});
+
+describe("/api/admin/messages — e-mail à un groupe ou à un élève", () => {
+  const SIB = uuid(310);
+  const send = async (body: unknown, as: typeof A = M) => messagesPost(await request("POST", "/api/admin/messages", { as, body }));
+  const msg = { subject: "Groupe {groupe}", body: "Bonjour,\n\n{prénom} commence le samedi 9 janvier à 10 h." };
+
+  /** Inscrit Adam (et Sara, même adresse) dans le groupe CLS. */
+  const enrollSiblings = async () => {
+    await enrollmentsPost(await request("POST", "/api/admin/enrollments", { as: M, body: { id: NEW, action: "enroll", classId: CLS } }));
+    db.seed("enrollment_requests", [{
+      id: SIB, parent_name: "Léa Martin", email: "lea@example.be", phone: "+32 470 12 34 56", child_name: "Sara", child_age: 9,
+      status: "new", created_at: "2026-01-02T00:00:00Z", handled_at: null, handled_by: null, ended_at: null, student_id: null,
+    }]);
+    await enrollmentsPost(await request("POST", "/api/admin/enrollments", { as: M, body: { id: SIB, action: "enroll", classId: CLS } }));
+    mail.sent = [];
+  };
+
+  it("non admin : 403, aucun e-mail", async () => {
+    mail.configured = true;
+    await enrollSiblings();
+    for (const who of [A, T]) expect((await send({ target: { kind: "class", id: CLS }, ...msg }, who)).status).toBe(403);
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it("groupe : frères et sœurs à la même adresse reçoivent un seul e-mail, à leurs deux prénoms", async () => {
+    mail.configured = true;
+    await enrollSiblings();
+    const res = await send({ target: { kind: "class", id: CLS }, ...msg });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({ sent: 1, failed: [], skipped: [] });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]).toMatchObject({ to: "lea@example.be", subject: "Groupe Les débutants" });
+    expect(mail.sent[0].text).toContain("Adam et Sara commence le samedi 9 janvier à 10 h.");
+  });
+
+  it("aperçu : destinataires et groupe, sans rien envoyer", async () => {
+    mail.configured = true;
+    await enrollSiblings();
+    const body = await json(await send({ target: { kind: "class", id: CLS }, ...msg, preview: true }));
+    expect(body).toMatchObject({ recipients: [{ email: "lea@example.be", names: ["Adam", "Sara"] }], missing: [], sending: true });
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it("un seul élève : son groupe est repris", async () => {
+    mail.configured = true;
+    await enrollSiblings();
+    const sara = db.rows("users").find((u) => u.name === "Sara")!.id as string;
+    const res = await send({ target: { kind: "student", id: sara }, ...msg });
+    expect(res.status).toBe(200);
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].to).toBe("lea@example.be");
+    expect(mail.sent[0].text).toContain("Sara commence le samedi 9 janvier");
+    expect(mail.sent[0].subject).toBe("Groupe Les débutants");
+  });
+
+  it("élève sans groupe et message avec {groupe} : 400, aucun e-mail", async () => {
+    mail.configured = true;
+    await enroll();
+    const adam = db.rows("enrollment_requests")[0].student_id as string;
+    const res = await send({ target: { kind: "student", id: adam }, ...msg });
+    expect(res.status).toBe(400);
+    expect((await json(res)).missing).toEqual(["groupe"]);
+    expect(mail.sent).toHaveLength(0);
+    // Sans {groupe}, le même message part.
+    expect((await send({ target: { kind: "student", id: adam }, subject: "Bonjour", body: "Bonjour {prénom}" })).status).toBe(200);
+  });
+
+  it("envoi non configuré : 409 ; groupe inconnu : 404", async () => {
+    expect((await send({ target: { kind: "class", id: CLS }, ...msg })).status).toBe(409);
+    mail.configured = true;
+    expect((await send({ target: { kind: "class", id: uuid(499) }, ...msg })).status).toBe(404);
+    expect((await send({ target: { kind: "nope", id: CLS }, ...msg })).status).toBe(400);
   });
 });

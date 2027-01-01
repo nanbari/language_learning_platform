@@ -85,11 +85,11 @@ describe("POST /api/admin/enrollments — décisions (inscrit, sans suite, fin d
     expect(find(NEW).status).toBe("enrolled");
   });
 
-  it("« inscrit » : le compte élève est créé au prénom de l'enfant, rôle élève, et l'invitation part à l'adresse de la demande", async () => {
+  it("« inscrit » : le compte élève est créé au prénom de l'enfant, rôle élève, à l'adresse de la demande, sans aucun e-mail", async () => {
     const res = await post({ id: NEW, action: "enroll" });
     expect(res.status).toBe(200);
     const body = await json(res) as unknown as { request: { student_id: string }; account: unknown };
-    expect(body.account).toEqual({ kind: "invited", email: "lea@example.be" });
+    expect(body.account).toEqual({ kind: "created", email: "lea@example.be" });
 
     const accountId = db.authUsers.get("lea@example.be")!;
     expect(accountId).toBeTruthy();
@@ -99,10 +99,8 @@ describe("POST /api/admin/enrollments — décisions (inscrit, sans suite, fin d
     expect(find(NEW).student_id).toBe(accountId);
     expect(body.request.student_id).toBe(accountId);
 
-    // Un seul e-mail, vers la page où l'on choisit le mot de passe.
-    expect(db.invitations).toHaveLength(1);
-    expect(db.invitations[0]).toMatchObject({ email: "lea@example.be", data: { name: "Adam", role: "student" } });
-    expect(db.invitations[0].redirectTo).toMatch(/\/reinitialiser-mot-de-passe$/);
+    // Aucun e-mail : l'e-mail d'accueil s'envoie à part, depuis « Élèves inscrits ».
+    expect(db.invitations).toHaveLength(0);
   });
 
   it("le rôle et le nom du compte ne viennent jamais de la requête", async () => {
@@ -111,7 +109,6 @@ describe("POST /api/admin/enrollments — décisions (inscrit, sans suite, fin d
     const profile = db.rows("users").find((u) => u.id === db.authUsers.get("lea@example.be"))!;
     expect(profile).toMatchObject({ name: "Adam", role: "student" });
     expect(profile.is_admin).toBeUndefined();
-    expect(db.invitations[0].data).toEqual({ name: "Adam", role: "student" });
   });
 
   it("fratrie : l'adresse du parent porte déjà un compte élève → profil rattaché au compte famille, sans e-mail ni mot de passe", async () => {
@@ -125,7 +122,7 @@ describe("POST /api/admin/enrollments — décisions (inscrit, sans suite, fin d
     const res = await post({ id: SIBLING, action: "enroll" });
     expect(res.status).toBe(200);
     expect((await json(res)).account).toEqual({ kind: "family", email: "lea@example.be" });
-    expect(db.invitations).toHaveLength(1); // seulement celle du premier enfant
+    expect(db.invitations).toHaveLength(0);
 
     const profile = db.rows("users").find((u) => u.name === "Inès")!;
     expect(profile).toMatchObject({ role: "student", family_account_id: elder });
@@ -199,7 +196,7 @@ describe("POST /api/admin/enrollments — décisions (inscrit, sans suite, fin d
 
     const res = await post({ id: NEW, action: "enroll", accountEmail: " Adam.Martin@Example.be " });
     expect(res.status).toBe(200);
-    expect(db.invitations.map((i) => i.email)).toEqual(["adam.martin@example.be"]);
+    expect(db.authUsers.has("adam.martin@example.be")).toBe(true);
     expect(find(NEW).status).toBe("enrolled");
     // L'adresse du parent reste celle de la demande.
     expect(find(NEW).email).toBe("lea@example.be");
@@ -213,16 +210,13 @@ describe("POST /api/admin/enrollments — décisions (inscrit, sans suite, fin d
     expect(db.rows("users")).toHaveLength(3);
   });
 
-  it("e-mail non parti : le compte est créé quand même et le lien est rendu à l'admin seulement", async () => {
-    db.smtp = false;
+  it("compte Auth jamais activé (invitation interrompue) à cette adresse : repris, sans e-mail", async () => {
+    db.authUsers.set("lea@example.be", uuid(901));
+    db.invited.add("lea@example.be");
     const res = await post({ id: NEW, action: "enroll" });
     expect(res.status).toBe(200);
-    const body = await json(res) as unknown as { account: { kind: string; inviteLink: string } };
-    expect(body.account.kind).toBe("link");
-    expect(body.account.inviteLink).toContain("type=invite");
+    expect(find(NEW)).toMatchObject({ status: "enrolled", student_id: uuid(901) });
     expect(db.invitations).toHaveLength(0);
-    expect(find(NEW).status).toBe("enrolled");
-    expect(db.rows("users").some((u) => u.id === db.authUsers.get("lea@example.be") && u.role === "student")).toBe(true);
   });
 
   it("échec en cours de route : le compte créé à l'instant est défait, la demande reste à traiter", async () => {

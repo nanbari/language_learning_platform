@@ -45,3 +45,39 @@ export async function sendEmail(mail: OutgoingEmail): Promise<boolean> {
     return false;
   }
 }
+
+/** Au plus 100 e-mails par appel à l'API d'envoi groupé de Resend. */
+const BATCH_SIZE = 100;
+
+/**
+ * Envoie plusieurs e-mails (un par destinataire) via l'envoi groupé de Resend.
+ * Renvoie, pour chaque e-mail dans l'ordre, s'il a été accepté ; un lot refusé
+ * compte comme échoué en entier. Ne lève jamais.
+ */
+export async function sendEmails(mails: OutgoingEmail[]): Promise<boolean[]> {
+  if (!emailConfigured()) return mails.map(() => false);
+  const from = process.env.EMAIL_FROM!.trim();
+  const replyTo = process.env.EMAIL_REPLY_TO?.trim();
+  const results: boolean[] = [];
+  for (let i = 0; i < mails.length; i += BATCH_SIZE) {
+    const chunk = mails.slice(i, i + BATCH_SIZE);
+    let ok = false;
+    try {
+      const res = await fetch("https://api.resend.com/emails/batch", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY!.trim()}`, "Content-Type": "application/json" },
+        body: JSON.stringify(chunk.map((m) => ({
+          from, to: [m.to], subject: m.subject, html: m.html, text: m.text,
+          ...(replyTo ? { reply_to: replyTo } : {}),
+        }))),
+        signal: AbortSignal.timeout(20_000),
+      });
+      ok = res.ok;
+      if (!res.ok) console.error("[email] envoi groupé refusé :", res.status, (await res.text().catch(() => "")).slice(0, 300));
+    } catch (err) {
+      console.error("[email] envoi groupé impossible :", err instanceof Error ? err.message : err);
+    }
+    results.push(...chunk.map(() => ok));
+  }
+  return results;
+}

@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, Inbox, Mail, Phone, Send, UserMinus, X } from "lucide-react";
 import { decideEnrollment, fetchEnrollments } from "@/lib/api/enrollment";
+import { fetchTeacherClasses } from "@/lib/api/classes";
+import { formatSchedule, type ClassRow } from "@/lib/classes";
 import { ApiError } from "@/lib/api/client";
 import {
   LEVEL_LABELS, LETTER_KNOWLEDGE_LABELS, ageLabel, VOCABULARY_LABELS, VOCABULARY_DOMAIN_LABELS, RETENTION_CLOSED_MONTHS,
@@ -50,7 +52,9 @@ function statusLine(r: EnrollmentRow): string | null {
   const when = (iso: string) => relativeDay(iso).toLowerCase();
   if (r.status === "enrolled") {
     if (r.ended_at) return `inscription terminée ${when(r.ended_at)}, effacée un an plus tard`;
-    return r.handled_at ? `inscrit ${when(r.handled_at)}` : "inscrit";
+    const base = r.handled_at ? `inscrit ${when(r.handled_at)}` : "inscrit";
+    if (r.welcome_sent_at === undefined) return base;
+    return `${base} · ${r.welcome_sent_at ? `e-mail d'accueil envoyé ${when(r.welcome_sent_at)}` : "e-mail d'accueil pas encore envoyé"}`;
   }
   if (r.status === "closed") {
     return `${r.handled_at ? `sans suite ${when(r.handled_at)}` : "sans suite"}, effacée ${RETENTION_CLOSED_MONTHS} mois plus tard`;
@@ -160,11 +164,16 @@ export default function RequestInbox() {
   const [invite, setInvite] = useState<{ name: string; email: string; link: string } | null>(null);
   /** Demande dont l'adresse est déjà prise par un compte : autre adresse saisie par l'admin. */
   const [altEmail, setAltEmail] = useState<{ id: string; value: string } | null>(null);
+  /** Groupes où placer un élève à « Inscrit » (vide si non chargés) et groupe choisi par demande. */
+  const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [groupFor, setGroupFor] = useState<Record<string, string>>({});
 
   useEffect(() => {
     fetchEnrollments()
       .then((r) => { setPending(r.pending); setEnrolled(r.enrolled); setClosed(r.closed); })
-      .catch(() => { setPending("error"); setEnrolled("error"); setClosed("error"); });  }, []);
+      .catch(() => { setPending("error"); setEnrolled("error"); setClosed("error"); });
+    fetchTeacherClasses().then((r) => setClasses(r.classes)).catch(() => setClasses([]));
+  }, []);
 
   const run = async (id: string, action: () => Promise<string>) => {
     setBusy(id);
@@ -183,7 +192,7 @@ export default function RequestInbox() {
     setInvite(null);
     let result: Awaited<ReturnType<typeof decideEnrollment>>;
     try {
-      result = await decideEnrollment(id, action, accountEmail);
+      result = await decideEnrollment(id, action, accountEmail, action === "enroll" ? groupFor[id] || undefined : undefined);
     } catch (err) {
       // Adresse déjà prise par un autre compte : l'admin en indique une autre pour cet enfant.
       if (action === "enroll" && err instanceof ApiError && err.status === 409) setAltEmail((prev) => (prev?.id === id ? prev : { id, value: "" }));
@@ -191,24 +200,22 @@ export default function RequestInbox() {
     }
     const { request: done, account } = result;
     if (action === "resend" && account) {
+      setEnrolled((prev) => (Array.isArray(prev) ? prev.map((r) => (r.id === done.id ? done : r)) : prev));
       if (account.kind === "link") {
         setInvite({ name: done.child_name, email: account.email, link: account.inviteLink });
-        return `L'e-mail pour ${done.child_name} n'a pas pu être envoyé : transmettez le lien ci-dessous à la famille (${account.email}).`;
+        return `L'e-mail d'accueil pour ${done.child_name} n'a pas pu être envoyé : transmettez le lien ci-dessous à la famille (${account.email}).`;
       }
-      return `E-mail renvoyé à ${account.email} pour ${done.child_name}, avec un nouveau lien pour choisir le mot de passe. Pensez à leur dire de regarder aussi dans les courriers indésirables.`;
+      return `E-mail d'accueil envoyé à ${account.email} pour ${done.child_name}, avec le lien pour choisir le mot de passe. Pensez à leur dire de regarder aussi dans les courriers indésirables.`;
     }
     if (action === "enroll" && account) {
       setAltEmail(null);
       setPending((prev) => (Array.isArray(prev) ? prev.filter((r) => r.id !== done.id) : prev));
-      setEnrolled((prev) => (Array.isArray(prev) ? [done, ...prev] : [done]));
-      if (account.kind === "link") {
-        setInvite({ name: done.child_name, email: account.email, link: account.inviteLink });
-        return `${done.child_name} est inscrit et son compte élève est créé, mais l'e-mail n'a pas pu être envoyé : transmettez le lien ci-dessous à la famille.`;
-      }
+      const row = { ...done, welcome_sent_at: null };
+      setEnrolled((prev) => (Array.isArray(prev) ? [row, ...prev] : [row]));
       if (account.kind === "family") {
-        return `${done.child_name} est inscrit. Son profil rejoint le compte famille de ${account.email} : même adresse et même mot de passe que son frère ou sa sœur, le prénom se choisit à la connexion. Aucun nouvel e-mail n'est envoyé.`;
+        return `${done.child_name} est inscrit. Son profil rejoint le compte famille de ${account.email} : même adresse et même mot de passe que son frère ou sa sœur, le prénom se choisit à la connexion. Aucun e-mail n'a été envoyé.`;
       }
-      return `${done.child_name} est inscrit. Son compte élève est créé : un e-mail a été envoyé à ${account.email} avec le lien pour choisir le mot de passe.`;
+      return `${done.child_name} est inscrit et son compte élève est créé (${account.email}). Aucun e-mail n'a été envoyé : envoyez l'e-mail d'accueil depuis « Élèves inscrits » quand vous le souhaitez.`;
     }
     if (action === "end") {
       setEnrolled((prev) => (Array.isArray(prev) ? prev.map((r) => (r.id === done.id ? done : r)) : prev));
@@ -239,7 +246,7 @@ export default function RequestInbox() {
       <Category
         title="Inscriptions des familles"
         items={pending}
-        help={<>Envoyées depuis le formulaire <Link href="/demande-inscription" className="font-semibold text-ms-ink underline underline-offset-2">demande d&apos;inscription</Link>. Recontactez la famille, puis indiquez si l&apos;élève est inscrit ou si la demande reste sans suite. « Inscrit » crée le compte élève et envoie à la famille l&apos;e-mail pour en choisir le mot de passe. Pour une seconde personne à la même adresse (frère, sœur, parent), le profil rejoint le compte de la famille : une seule adresse, un seul mot de passe.</>}
+        help={<>Envoyées depuis le formulaire <Link href="/demande-inscription" className="font-semibold text-ms-ink underline underline-offset-2">demande d&apos;inscription</Link>. Recontactez la famille, puis indiquez si l&apos;élève est inscrit ou si la demande reste sans suite. « Inscrit » crée le compte élève (et l&apos;ajoute au groupe choisi), sans envoyer d&apos;e-mail : l&apos;e-mail d&apos;accueil s&apos;envoie ensuite depuis « Élèves inscrits ». Pour une seconde personne à la même adresse (frère, sœur, parent), le profil rejoint le compte de la famille : une seule adresse, un seul mot de passe.</>}
       >
         {pending === "error" && <InlineNotice tone="error">Les demandes d&apos;inscription n&apos;ont pas pu être chargées. Rechargez la page.</InlineNotice>}
         {Array.isArray(pending) && pending.length > 0 && (
@@ -247,6 +254,20 @@ export default function RequestInbox() {
             {pending.map((r) => (
               <EnrollmentItem key={r.id} r={r}>
                 <div className="flex flex-col gap-3 sm:items-end">
+                  {classes.length > 0 && (
+                    <div className="flex w-full flex-col gap-1 sm:max-w-xs">
+                      <label htmlFor={`grp-${r.id}`} className="text-sm font-semibold">Groupe</label>
+                      <select id={`grp-${r.id}`} className="ms-field" value={groupFor[r.id] ?? ""} disabled={busy !== null}
+                        onChange={(e) => setGroupFor((g) => ({ ...g, [r.id]: e.target.value }))}>
+                        <option value="">Sans groupe pour l&apos;instant</option>
+                        {classes.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}{c.schedule ? ` — ${formatSchedule(c.schedule)}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <Button variant="secondary" onClick={() => decide(r.id, "close")} disabled={busy !== null}>
                       <X size={18} strokeWidth={ICON_STROKE} aria-hidden="true" /> Sans suite
@@ -280,7 +301,7 @@ export default function RequestInbox() {
         title="Élèves inscrits"
         items={enrolled}
         done
-        help="Les coordonnées des familles inscrites restent ici tant que l'élève suit les cours. Une famille n'a pas reçu l'e-mail (ou a oublié son mot de passe) ? Cliquez « Renvoyer l'e-mail » : elle reçoit un nouveau lien pour choisir son mot de passe. Quand l'élève arrête, cliquez « Fin d'inscription » : la demande est effacée automatiquement un an plus tard."
+        help="Les coordonnées des familles inscrites restent ici tant que l'élève suit les cours. « Envoyer l'e-mail d'accueil » envoie à la famille l'e-mail d'accueil (textes de la page « E-mail d'accueil ») avec le lien pour choisir son mot de passe ; vous pouvez le renvoyer si elle ne l'a pas reçu ou a oublié son mot de passe. Quand l'élève arrête, cliquez « Fin d'inscription » : la demande est effacée automatiquement un an plus tard."
       >
         {enrolled === "error" && <InlineNotice tone="error">Les élèves inscrits n&apos;ont pas pu être chargés. Rechargez la page.</InlineNotice>}
         {Array.isArray(enrolled) && enrolled.length > 0 && (
@@ -291,7 +312,7 @@ export default function RequestInbox() {
                   <div className="flex flex-wrap gap-2 sm:justify-end">
                     {r.student_id && (
                       <Button variant="secondary" onClick={() => decide(r.id, "resend")} disabled={busy !== null}>
-                        <Send size={18} strokeWidth={ICON_STROKE} aria-hidden="true" /> {busy === r.id && busyAction === "resend" ? "Envoi…" : "Renvoyer l'e-mail"}
+                        <Send size={18} strokeWidth={ICON_STROKE} aria-hidden="true" /> {busy === r.id && busyAction === "resend" ? "Envoi…" : r.welcome_sent_at ? "Renvoyer l'e-mail d'accueil" : "Envoyer l'e-mail d'accueil"}
                       </Button>
                     )}
                     <Button variant="secondary" onClick={() => decide(r.id, "end")} disabled={busy !== null}>

@@ -163,6 +163,8 @@ export interface EnrollmentRow {
   ended_at: string | null;
   /** Compte élève créé à l'inscription ; null avant, ou pour une inscription antérieure au 12 novembre 2026. */
   student_id: string | null;
+  /** Dernier envoi de l'e-mail d'accueil (null : jamais) ; absent si le suivi n'est pas installé (migration 2027-01-01). */
+  welcome_sent_at?: string | null;
 }
 
 type ParseResult = { ok: true; value: EnrollmentInput } | { ok: false; error: string };
@@ -278,36 +280,46 @@ function parseKnownLetters(raw: unknown, knowledge: LetterKnowledge): { ok: true
 }
 
 /**
- * Compte élève créé à l'inscription (`email` : adresse avec laquelle la famille se connecte) :
- *  - "invited" : l'invitation (lien pour choisir le mot de passe) est partie par e-mail ;
- *  - "link"    : l'envoi a échoué, le lien est rendu à l'admin pour qu'il le transmette ;
- *  - "family"  : un frère ou une sœur a déjà un compte à cette adresse ; le profil
- *                de l'enfant y est rattaché (même mot de passe, choix du prénom à
- *                la connexion — voir lib/family), aucun e-mail n'est envoyé.
+ * Résultat pour le compte élève (`email` : adresse avec laquelle la famille se connecte) :
+ *  - "created" : « Inscrit », compte créé sans e-mail (l'e-mail d'accueil s'envoie à part) ;
+ *  - "family"  : « Inscrit », un frère ou une sœur a déjà un compte à cette adresse ; le
+ *                profil de l'enfant y est rattaché (même mot de passe, choix du prénom à
+ *                la connexion — voir lib/family) ;
+ *  - "invited" : e-mail d'accueil envoyé (lien pour choisir le mot de passe) ;
+ *  - "link"    : e-mail d'accueil non parti, le lien est rendu à l'admin pour qu'il le transmette.
  */
 export type EnrollmentAccount =
+  | { kind: "created"; email: string }
   | { kind: "invited"; email: string }
   | { kind: "link"; email: string; inviteLink: string }
   | { kind: "family"; email: string };
 
 /**
- * Valide la décision envoyée par l'admin : { id, action, accountEmail? }.
- * `accountEmail` (seulement avec "enroll") : adresse du compte élève quand
- * celle de la demande est déjà prise par un compte qui ne peut pas servir de
- * compte famille (un parent qui est aussi enseignant, par exemple).
+ * Valide la décision envoyée par l'admin : { id, action, accountEmail?, classId? }.
+ * Seulement avec "enroll" :
+ *  - `accountEmail` : adresse du compte élève quand celle de la demande est déjà
+ *    prise par un compte qui ne peut pas servir de compte famille (un parent
+ *    qui est aussi enseignant, par exemple) ;
+ *  - `classId` : groupe où placer l'élève (repris dans l'e-mail d'accueil).
  */
 export function parseEnrollmentAction(input: unknown):
-  | { ok: true; id: string; action: EnrollmentAction; accountEmail?: string }
+  | { ok: true; id: string; action: EnrollmentAction; accountEmail?: string; classId?: string }
   | { ok: false; error: string } {
   if (typeof input !== "object" || input === null) return { ok: false, error: "corps invalide" };
-  const { id, action, accountEmail } = input as Record<string, unknown>;
+  const { id, action, accountEmail, classId } = input as Record<string, unknown>;
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: "id invalide" };
   if (!ENROLLMENT_ACTIONS.includes(action as EnrollmentAction)) return { ok: false, error: "action invalide" };
-  if (action !== "enroll" || accountEmail === undefined || accountEmail === null) {
-    return { ok: true, id, action: action as EnrollmentAction };
+  if (action !== "enroll") return { ok: true, id, action: action as EnrollmentAction };
+  const out: { ok: true; id: string; action: "enroll"; accountEmail?: string; classId?: string } = { ok: true, id, action: "enroll" };
+  if (accountEmail !== undefined && accountEmail !== null) {
+    if (typeof accountEmail !== "string") return { ok: false, error: "Adresse e-mail invalide" };
+    const email = normaliseEmail(accountEmail);
+    if (email.length > MAX_EMAIL || !EMAIL_RE.test(email)) return { ok: false, error: "Adresse e-mail invalide" };
+    out.accountEmail = email;
   }
-  if (typeof accountEmail !== "string") return { ok: false, error: "Adresse e-mail invalide" };
-  const email = normaliseEmail(accountEmail);
-  if (email.length > MAX_EMAIL || !EMAIL_RE.test(email)) return { ok: false, error: "Adresse e-mail invalide" };
-  return { ok: true, id, action: "enroll", accountEmail: email };
+  if (classId !== undefined && classId !== null && classId !== "") {
+    if (typeof classId !== "string" || !/^[0-9a-f-]{36}$/i.test(classId)) return { ok: false, error: "groupe invalide" };
+    out.classId = classId;
+  }
+  return out;
 }

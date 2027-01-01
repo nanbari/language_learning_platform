@@ -8,11 +8,16 @@
  * disparaître le lien du mot de passe. Fichier sans dépendance serveur : le
  * même rendu sert à l'aperçu dans le navigateur et à l'envoi.
  *
- * Mise en forme possible dans les textes :
- *   {prénom}   prénom de l'élève          {email}  adresse de connexion
- *   **texte**  en gras                   ligne vide = nouveau paragraphe
- * Les adresses e-mail et les liens https://… deviennent cliquables.
+ * Mise en forme possible dans les textes : voir lib/emailFormat ({prénom},
+ * {groupe}, {email}, **gras**, paragraphes).
  */
+
+import {
+  dropUnknownLines, emailLayout, esc, h2, htmlList, htmlParagraphs, inline, lines, LINK_STYLE, plain, textFooter,
+  type EmailVars, type RenderedEmail,
+} from "@/lib/emailFormat";
+
+export { EMAIL_LOGO_PATH } from "@/lib/emailFormat";
 
 export const INVITATION_TEMPLATE_KEY = "student_invitation";
 
@@ -20,6 +25,8 @@ export interface InvitationTexts {
   subject: string;
   heading: string;
   intro: string;
+  /** Paragraphe sur le groupe, quand l'élève est dans un groupe. */
+  groupText: string;
   buttonLabel: string;
   linkNote: string;
   loginTitle: string;
@@ -56,6 +63,13 @@ export const FIELD_GROUPS: { title: string; hint?: string; fields: FieldSpec[] }
       { key: "subject", label: "Objet de l'e-mail", kind: "line", required: true, max: 150 },
       { key: "heading", label: "Titre", kind: "line", required: true, max: 120 },
       { key: "intro", label: "Message d'accueil", kind: "text", required: true, max: 2000 },
+    ],
+  },
+  {
+    title: "Groupe de l'élève",
+    hint: "Affiché seulement si l'élève est dans un groupe ({groupe} = son nom). Vous pouvez y écrire la date et l'heure du premier cours.",
+    fields: [
+      { key: "groupText", label: "Texte", kind: "text", max: 1000 },
     ],
   },
   {
@@ -107,6 +121,7 @@ export const DEFAULT_INVITATION_TEXTS: InvitationTexts = {
   subject: "Bienvenue chez Monte & Souris",
   heading: "Bienvenue chez Monte & Souris",
   intro: "Bonjour,\n\nNous avons le plaisir d'accueillir **{prénom}** pour un cours d'essai. Son accès à la plateforme est ouvert : il ne reste qu'à choisir un mot de passe.",
+  groupText: "**{prénom}** fait partie du groupe **{groupe}**.",
   buttonLabel: "Choisir mon mot de passe",
   linkNote: "Ce lien ne sert qu'une fois et expire. S'il ne fonctionne plus, ouvrez la page de connexion et cliquez « Mot de passe oublié ? ».",
   loginTitle: "Se connecter ensuite",
@@ -153,113 +168,56 @@ export function parseInvitationTexts(input: unknown, fallback?: InvitationTexts)
   return { ok: true, value: out };
 }
 
-export interface InvitationVars {
-  /** Prénom de l'élève. */
-  name: string;
-  /** Adresse de connexion. */
-  email: string;
+export interface InvitationVars extends EmailVars {
   /** Lien personnel pour choisir le mot de passe. */
   link: string;
-  /** Adresse publique du site, sans « / » final. */
-  siteUrl: string;
 }
 
-const esc = (s: string) => s
-  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-  .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-
-const PLACEHOLDER = /\{(prénom|prenom|email)\}/gi;
-const LINK = "color:#46606E;";
-
-function fill(s: string, vars: InvitationVars, escape: boolean): string {
-  return s.replace(PLACEHOLDER, (_m, k: string) => {
-    const v = k.toLowerCase() === "email" ? vars.email : vars.name;
-    return escape ? esc(v) : v;
-  });
-}
-
-/** Une ligne de texte saisi → HTML sûr : échappement, gras, liens, puis variables (jamais interprétées). */
-function inline(s: string, vars: InvitationVars): string {
-  let h = esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  h = h.replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)»]/g, (u) => `<a href="${u}" style="${LINK}">${u}</a>`);
-  h = h.replace(/(^|[\s(>;])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g, (_m, pre: string, mail: string) => `${pre}<a href="mailto:${mail}" style="${LINK}">${mail}</a>`);
-  return fill(h, vars, true);
-}
-
-const paragraphs = (s: string) => s.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
-
-function htmlParagraphs(s: string, vars: InvitationVars, style = "margin:0 0 16px;"): string {
-  return paragraphs(s).map((p) => `<p style="${style}">${p.split("\n").map((l) => inline(l, vars)).join("<br>")}</p>`).join("\n");
-}
-
-function htmlList(tag: "ol" | "ul", s: string, vars: InvitationVars): string {
-  const items = lines(s);
-  if (!items.length) return "";
-  return `<${tag} style="margin:0 0 16px;padding-left:22px;">${items.map((l, i) => `<li style="${i < items.length - 1 ? "margin-bottom:6px;" : ""}">${inline(l, vars)}</li>`).join("")}</${tag}>`;
-}
-
-const h2 = (s: string, vars: InvitationVars) => (s ? `<h2 style="margin:28px 0 8px;font-size:18px;line-height:26px;">${inline(s, vars)}</h2>` : "");
+export type { RenderedEmail };
 
 /**
- * Logo de la signature : image du logo du site (police Fredoka, que Gmail et
- * Outlook n'affichent pas en texte), servie par le site (public/email/logo.png,
- * 3× pour les écrans nets). Images bloquées : le texte de remplacement s'affiche.
+ * Construit l'e-mail complet (objet, HTML, version texte) à partir des textes
+ * et des données de la famille. Une ligne qui emploie une information
+ * inconnue ({groupe} pour un élève sans groupe) est retirée.
  */
-export const EMAIL_LOGO_PATH = "/email/logo.png";
-const signatureLogo = (site: string) =>
-  `<img src="${site}${EMAIL_LOGO_PATH}" width="183" height="36" alt="ASBL Monte &amp; Souris" style="display:block;width:183px;height:36px;border:0;outline:none;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#2A2B27;">`;
-
-export interface RenderedEmail { subject: string; html: string; text: string }
-
-/** Construit l'e-mail complet (objet, HTML, version texte) à partir des textes et des données de la famille. */
-export function renderInvitationEmail(t: InvitationTexts, vars: InvitationVars): RenderedEmail {
+export function renderInvitationEmail(texts: InvitationTexts, vars: InvitationVars): RenderedEmail {
+  const t = Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, dropUnknownLines(v, vars)])) as unknown as InvitationTexts;
   const site = esc(vars.siteUrl);
   const loginUrl = `${site}/login`;
   const link = esc(vars.link);
 
   const familyBlock = [h2(t.familyTitle, vars), htmlParagraphs(t.familyText, vars, "margin:0 0 8px;"), htmlList("ul", t.familySteps, vars), htmlParagraphs(t.familyOutro, vars)].join("\n");
+  const subject = plain(t.subject || texts.subject, vars).replace(/\s+/g, " ").trim();
 
-  const html = `<!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(fill(t.subject, vars, false))}</title></head>
-<body style="margin:0;padding:0;">
-<div style="margin:0;padding:24px 12px;background:#F5EEE8;font-family:Arial,Helvetica,sans-serif;color:#2A2B27;font-size:16px;line-height:24px;">
-<div style="max-width:560px;margin:0 auto;background:#FFFDF8;border:1px solid #DAD3C7;border-radius:16px;padding:28px 24px;">
-<p style="margin:0 0 4px;font-size:13px;color:#65675E;">ASBL Monte &amp; Souris</p>
-<h1 style="margin:0 0 16px;font-size:22px;line-height:30px;">${inline(t.heading, vars)}</h1>
+  const inner = `<h1 style="margin:0 0 16px;font-size:22px;line-height:30px;">${inline(t.heading, vars)}</h1>
 ${htmlParagraphs(t.intro, vars)}
+${htmlParagraphs(t.groupText, vars)}
 <p style="margin:24px 0;"><a href="${link}" style="display:inline-block;background:#46606E;color:#FFFFFF;text-decoration:none;font-weight:bold;padding:14px 22px;border-radius:12px;">${inline(t.buttonLabel, vars)}</a></p>
 ${htmlParagraphs(t.linkNote, vars, "margin:0 0 16px;font-size:14px;line-height:21px;color:#65675E;")}
 ${h2(t.loginTitle, vars)}
 ${htmlParagraphs(t.loginText, vars, "margin:0 0 8px;")}
-<p style="margin:0 0 16px;"><a href="${loginUrl}" style="${LINK}">${loginUrl}</a></p>
+<p style="margin:0 0 16px;"><a href="${loginUrl}" style="${LINK_STYLE}">${loginUrl}</a></p>
 ${h2(t.liveTitle, vars)}
 ${htmlList("ol", t.liveSteps, vars)}
 ${familyBlock}
 ${htmlParagraphs(t.closing, vars, "margin:16px 0 0;")}
-${t.signoff ? htmlParagraphs(t.signoff, vars, "margin:28px 0 16px;") : ""}
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-top:1px solid #DAD3C7;"><tr><td style="padding-top:18px;">
-${signatureLogo(site)}
-<p style="margin:12px 0 0;font-size:13px;line-height:20px;color:#65675E;"><a href="mailto:contact@monteetsouris.com" style="${LINK}">contact@monteetsouris.com</a> &nbsp;·&nbsp; <a href="${site}" style="${LINK}">${site}</a></p>
-</td></tr></table>
-<p style="margin:20px 0 0;font-size:12px;line-height:18px;color:#8A8B83;">Si vous n'attendiez pas ce message, vous pouvez l'ignorer.</p>
-</div></div></body></html>`;
+${t.signoff ? htmlParagraphs(t.signoff, vars, "margin:28px 0 16px;") : ""}`;
 
-  const plain = (s: string) => fill(s.replace(/\*\*(.+?)\*\*/g, "$1"), vars, false);
-  const section = (title: string, body: string) => [title && plain(title).toUpperCase(), body].filter(Boolean).join("\n");
+  const p = (s: string) => plain(s, vars);
+  const section = (title: string, body: string) => [title && p(title).toUpperCase(), body].filter(Boolean).join("\n");
   const text = [
-    plain(t.heading),
-    plain(t.intro),
-    `${plain(t.buttonLabel)} : ${vars.link}`,
-    plain(t.linkNote),
-    section(t.loginTitle, [plain(t.loginText), `${vars.siteUrl}/login`].filter(Boolean).join("\n")),
-    section(t.liveTitle, lines(t.liveSteps).map((l, i) => `${i + 1}. ${plain(l)}`).join("\n")),
-    section(t.familyTitle, [plain(t.familyText), lines(t.familySteps).map((l) => `- ${plain(l)}`).join("\n"), plain(t.familyOutro)].filter(Boolean).join("\n")),
-    plain(t.closing),
-    plain(t.signoff),
-    `contact@monteetsouris.com · ${vars.siteUrl}`,
-    "Si vous n'attendiez pas ce message, vous pouvez l'ignorer.",
+    p(t.heading),
+    p(t.intro),
+    p(t.groupText),
+    `${p(t.buttonLabel)} : ${vars.link}`,
+    p(t.linkNote),
+    section(t.loginTitle, [p(t.loginText), `${vars.siteUrl}/login`].filter(Boolean).join("\n")),
+    section(t.liveTitle, lines(t.liveSteps).map((l, i) => `${i + 1}. ${p(l)}`).join("\n")),
+    section(t.familyTitle, [p(t.familyText), lines(t.familySteps).map((l) => `- ${p(l)}`).join("\n"), p(t.familyOutro)].filter(Boolean).join("\n")),
+    p(t.closing),
+    p(t.signoff),
+    ...textFooter(vars.siteUrl),
   ].filter((s) => s.trim()).join("\n\n");
 
-  return { subject: plain(t.subject).replace(/\s+/g, " ").trim(), html, text };
+  return { subject, html: emailLayout(subject, inner, vars.siteUrl), text };
 }
