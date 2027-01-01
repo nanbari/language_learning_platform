@@ -208,7 +208,7 @@ const h2 = (s: string, vars: InvitationVars) => (s ? `<h2 style="margin:28px 0 8
  */
 export const EMAIL_LOGO_PATH = "/email/logo.png";
 const signatureLogo = (site: string) =>
-  `<img src="${site}${EMAIL_LOGO_PATH}" width="185" height="38" alt="ASBL Monte &amp; Souris" style="display:block;width:185px;height:38px;border:0;outline:none;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#2A2B27;">`;
+  `<img src="${site}${EMAIL_LOGO_PATH}" width="183" height="36" alt="ASBL Monte &amp; Souris" style="display:block;width:183px;height:36px;border:0;outline:none;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#2A2B27;">`;
 
 export interface RenderedEmail { subject: string; html: string; text: string }
 
