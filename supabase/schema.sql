@@ -232,3 +232,18 @@ alter table public.lessons
   add column class_id uuid references public.classes(id) on delete set null;
 
 create index lessons_class_idx on public.lessons (class_id);
+
+-- ─────────────────────────────────────────────────────────────
+-- Textes des e-mails modifiables par les admins (/teacher/emails) :
+-- 'student_invitation' = e-mail d'accueil envoyé à « Inscrit ».
+-- Mise en page : src/lib/invitationEmail.ts. Migration 2026-12-31.
+-- ─────────────────────────────────────────────────────────────
+create table public.email_templates (
+  key text primary key,
+  content jsonb not null,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.users(id) on delete set null
+);
+
+-- Lue et écrite uniquement par les routes serveur (client service-role).
+alter table public.email_templates enable row level security;

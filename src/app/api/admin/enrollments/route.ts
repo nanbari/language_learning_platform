@@ -5,6 +5,9 @@ import { RESET_PAGE_PATH } from "@/lib/passwordReset";
 import { familyAliasEmail } from "@/lib/family";
 import { requireAdmin } from "@/server/session";
 import { serverError } from "@/server/errors";
+import { emailConfigured, sendEmail } from "@/server/email";
+import { loadInvitationTexts } from "@/server/emailTemplates";
+import { renderInvitationEmail } from "@/lib/invitationEmail";
 
 const COLUMNS = "id, parent_name, email, phone, child_name, child_age, level, letters, known_letters, letter_forms, known_letter_forms, vocabulary, vocabulary_domains, vocabulary_other, status, created_at, handled_at, ended_at, student_id";
 
@@ -94,7 +97,9 @@ export async function POST(req: NextRequest) {
  * Le compte (Supabase Auth + profil `users`, rôle élève fixé ici, jamais lu
  * dans la requête) est créé sans mot de passe, au prénom de l'enfant et à
  * l'adresse de la demande — ou à `accountEmail` si l'admin en indique une
- * autre. Supabase Auth envoie l'e-mail d'invitation ; le lien mène à
+ * autre. L'e-mail d'accueil part par le site (server/email, textes
+ * modifiables sur /teacher/emails) quand l'envoi est configuré, sinon par
+ * Supabase Auth (son propre modèle) ; le lien mène à
  * /reinitialiser-mot-de-passe, où la famille choisit le mot de passe. Si
  * l'e-mail ne part pas (SMTP absent, limite d'envoi…), le lien est rendu à
  * l'admin pour qu'il le transmette lui-même.
@@ -141,18 +146,23 @@ async function enroll(req: NextRequest, id: string, accountEmail: string | undef
   const redirectTo = `${origin}${RESET_PAGE_PATH}`;
   const data = { name, role: "student" };
 
-  // 1. Invitation envoyée par e-mail par Supabase.
+  // Le site envoie-t-il lui-même l'e-mail (textes modifiables par les admins) ?
+  // Alors Supabase ne fait que fournir le lien, et l'e-mail part une fois
+  // l'inscription enregistrée. Sinon, Supabase envoie son propre modèle.
+  const siteSends = emailConfigured();
+
+  // 1. Invitation envoyée par e-mail par Supabase (si le site n'envoie pas).
   let userId: string;
   let inviteLink: string | null = null;
   let createdHere = true;
-  const invited = await db.auth.admin.inviteUserByEmail(email, { data, redirectTo });
-  if (invited.data.user && !invited.error) {
+  const invited = siteSends ? null : await db.auth.admin.inviteUserByEmail(email, { data, redirectTo });
+  if (invited?.data.user && !invited.error) {
     userId = invited.data.user.id;
   } else {
-    if (invited.error?.status === 422 && EXISTS_RE.test(invited.error.message)) return taken();
-    console.error("[enrollments] invitation non envoyée :", invited.error?.message ?? "envoi impossible");
+    if (invited?.error?.status === 422 && EXISTS_RE.test(invited.error.message)) return taken();
+    if (invited) console.error("[enrollments] invitation non envoyée :", invited.error?.message ?? "envoi impossible");
 
-    // 2. Secours : lien d'invitation à transmettre par l'admin.
+    // 2. Lien d'invitation : envoyé par le site, ou à défaut transmis par l'admin.
     let link = await db.auth.admin.generateLink({ type: "invite", email, options: { data, redirectTo } });
     if (link.error && EXISTS_RE.test(link.error.message)) {
       // Compte Auth resté sans profil (invitation interrompue) : lien pour y choisir un mot de passe.
@@ -199,6 +209,16 @@ async function enroll(req: NextRequest, id: string, accountEmail: string | undef
     await undo(true);
     if (updateError) return serverError("/api/admin/enrollments updateError", updateError);
     return NextResponse.json({ error: NOT_PENDING }, { status: 404 });
+  }
+
+  // 3. E-mail d'accueil envoyé par le site, avec les textes choisis par les
+  // admins, seulement maintenant que l'inscription est enregistrée (jamais de
+  // lien vers un compte défait). S'il ne part pas, le lien revient à l'admin.
+  if (siteSends && inviteLink) {
+    const { texts, error: textsError } = await loadInvitationTexts();
+    if (textsError) console.error("[enrollments] textes de l'e-mail illisibles, textes d'origine utilisés :", textsError);
+    const mail = renderInvitationEmail(texts, { name, email, link: inviteLink, siteUrl: origin });
+    if (await sendEmail({ to: email, ...mail })) inviteLink = null;
   }
 
   const account: EnrollmentAccount = inviteLink ? { kind: "link", email, inviteLink } : { kind: "invited", email };

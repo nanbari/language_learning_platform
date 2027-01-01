@@ -19,6 +19,7 @@ const PRIMARY_KEYS: Record<string, string[]> = {
   live_participants: ["class_id", "student_id"],
   vocab_sounds: ["word_id"],
   letter_sounds: ["letter_id"],
+  email_templates: ["key"],
 };
 
 /** Nom au singulier pour la relation inverse : classes → class_id. */
