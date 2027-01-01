@@ -54,7 +54,8 @@ describe("renderInvitationEmail", () => {
       { ...D, heading: `<img src=x onerror=alert(1)>`, intro: `Bonjour {prénom} <a href="https://evil.test">ici</a>` },
       { ...vars, name: `<b>**Adam**</b>` },
     );
-    expect(m.html).not.toContain("<img");
+    expect(m.html).not.toContain("<img src=x");
+    expect(m.html).toContain("&lt;img src=x onerror=alert(1)&gt;");
     expect(m.html).not.toContain(`<a href="https://evil.test">`);
     expect(m.html).not.toContain("<b>");
     expect(m.html).toContain("&lt;b&gt;**Adam**&lt;/b&gt;");

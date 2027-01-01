@@ -201,15 +201,14 @@ function htmlList(tag: "ol" | "ul", s: string, vars: InvitationVars): string {
 
 const h2 = (s: string, vars: InvitationVars) => (s ? `<h2 style="margin:28px 0 8px;font-size:18px;line-height:26px;">${inline(s, vars)}</h2>` : "");
 
-/** Logo de la signature en HTML (tableaux et bordures) : visible même quand les images sont bloquées. */
-const SIGNATURE_LOGO = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td valign="bottom" style="padding-right:14px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td valign="bottom" style="padding-right:3px;"><div style="font-size:11px;line-height:12px;color:#999B84;padding-bottom:9px;">&#9733;</div><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="8" height="8" style="width:8px;height:8px;border:3px solid #BB908E;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table></td>
-<td valign="bottom" style="padding-right:3px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="9" height="18" style="width:9px;height:18px;border:3px solid #8BA3B1;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table></td>
-<td valign="bottom"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="8" height="30" style="width:8px;height:30px;border:3px solid #999B84;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table></td>
-</tr></table></td>
-<td valign="bottom"><div style="font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:12px;line-height:14px;color:#8A8B83;">ASBL</div><div style="font-family:'Trebuchet MS',Arial,Helvetica,sans-serif;font-weight:bold;font-size:22px;line-height:24px;color:#2D2D2D;">Monte <span style="color:#8BA3B1;">&amp;</span> So<span style="color:#BB908E;">u</span>ri<span style="color:#999B84;">s</span></div></td>
-</tr></table>`;
+/**
+ * Logo de la signature : image du logo du site (police Fredoka, que Gmail et
+ * Outlook n'affichent pas en texte), servie par le site (public/email/logo.png,
+ * 3× pour les écrans nets). Images bloquées : le texte de remplacement s'affiche.
+ */
+export const EMAIL_LOGO_PATH = "/email/logo.png";
+const signatureLogo = (site: string) =>
+  `<img src="${site}${EMAIL_LOGO_PATH}" width="185" height="38" alt="ASBL Monte &amp; Souris" style="display:block;width:185px;height:38px;border:0;outline:none;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#2A2B27;">`;
 
 export interface RenderedEmail { subject: string; html: string; text: string }
 
@@ -240,7 +239,7 @@ ${familyBlock}
 ${htmlParagraphs(t.closing, vars, "margin:16px 0 0;")}
 ${t.signoff ? htmlParagraphs(t.signoff, vars, "margin:28px 0 16px;") : ""}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-top:1px solid #DAD3C7;"><tr><td style="padding-top:18px;">
-${SIGNATURE_LOGO}
+${signatureLogo(site)}
 <p style="margin:12px 0 0;font-size:13px;line-height:20px;color:#65675E;"><a href="mailto:contact@monteetsouris.com" style="${LINK}">contact@monteetsouris.com</a> &nbsp;·&nbsp; <a href="${site}" style="${LINK}">${site}</a></p>
 </td></tr></table>
 <p style="margin:20px 0 0;font-size:12px;line-height:18px;color:#8A8B83;">Si vous n'attendiez pas ce message, vous pouvez l'ignorer.</p>
