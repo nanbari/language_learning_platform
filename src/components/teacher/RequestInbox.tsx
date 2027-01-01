@@ -10,6 +10,7 @@ import {
   LEVEL_LABELS, LETTER_KNOWLEDGE_LABELS, ageLabel, VOCABULARY_LABELS, VOCABULARY_DOMAIN_LABELS, RETENTION_CLOSED_MONTHS,
   type EnrollmentAction, type EnrollmentRow, type LetterKnowledge,
 } from "@/lib/enrollment";
+import type { AccountStatus } from "@/lib/accountStatus";
 import { ARABIC_ALPHABET } from "@/data/arabicAlphabet";
 import { Button, ICON_STROKE, InlineNotice, StatusPill } from "@/components/platform/ui";
 import { relativeDay } from "@/components/teacher/ProgressWorkspace";
@@ -47,14 +48,31 @@ function LevelDetails({ r }: { r: EnrollmentRow }) {
   );
 }
 
+/** État du compte de l'élève (lib/accountStatus). */
+function accountLine(a: AccountStatus, when: (iso: string) => string): string {
+  if (a.state === "waiting") return "mot de passe pas encore choisi";
+  if (a.state === "password") return `mot de passe choisi ${when(a.since)}, pas encore connecté`;
+  return `dernière connexion ${when(a.lastLogin)}`;
+}
+
+/** Résumé en tête des inscrits : combien ont activé leur compte, combien se sont connectés. */
+function accountSummary(rows: EnrollmentRow[]): string | null {
+  const known = rows.filter((r) => !r.ended_at && r.account);
+  if (!known.length) return null;
+  const waiting = known.filter((r) => r.account!.state === "waiting").length;
+  const active = known.filter((r) => r.account!.state === "active").length;
+  return `${known.length} élève${known.length > 1 ? "s" : ""} en cours : ${active} se ${active > 1 ? "sont" : "est"} déjà connecté${active > 1 ? "s" : ""}, ${known.length - waiting - active} ${known.length - waiting - active > 1 ? "ont" : "a"} choisi le mot de passe sans se connecter, ${waiting} ${waiting > 1 ? "n'ont" : "n'a"} pas encore choisi de mot de passe.`;
+}
+
 /** Où en est la demande, et ce que la conservation (mention RGPD du formulaire) en fera. */
 function statusLine(r: EnrollmentRow): string | null {
   const when = (iso: string) => relativeDay(iso).toLowerCase();
   if (r.status === "enrolled") {
     if (r.ended_at) return `inscription terminée ${when(r.ended_at)}, effacée un an plus tard`;
-    const base = r.handled_at ? `inscrit ${when(r.handled_at)}` : "inscrit";
-    if (r.welcome_sent_at === undefined) return base;
-    return `${base} · ${r.welcome_sent_at ? `e-mail d'accueil envoyé ${when(r.welcome_sent_at)}` : "e-mail d'accueil pas encore envoyé"}`;
+    const parts = [r.handled_at ? `inscrit ${when(r.handled_at)}` : "inscrit"];
+    if (r.welcome_sent_at !== undefined) parts.push(r.welcome_sent_at ? `e-mail d'accueil envoyé ${when(r.welcome_sent_at)}` : "e-mail d'accueil pas encore envoyé");
+    if (r.account) parts.push(accountLine(r.account, when));
+    return parts.join(" · ");
   }
   if (r.status === "closed") {
     return `${r.handled_at ? `sans suite ${when(r.handled_at)}` : "sans suite"}, effacée ${RETENTION_CLOSED_MONTHS} mois plus tard`;
@@ -301,9 +319,10 @@ export default function RequestInbox() {
         title="Élèves inscrits"
         items={enrolled}
         done
-        help="Les coordonnées des familles inscrites restent ici tant que l'élève suit les cours. « Envoyer l'e-mail d'accueil » envoie à la famille l'e-mail d'accueil (textes de la page « E-mail d'accueil ») avec le lien pour choisir son mot de passe ; vous pouvez le renvoyer si elle ne l'a pas reçu ou a oublié son mot de passe. Quand l'élève arrête, cliquez « Fin d'inscription » : la demande est effacée automatiquement un an plus tard."
+        help="Les coordonnées des familles inscrites restent ici tant que l'élève suit les cours. « Envoyer l'e-mail d'accueil » envoie à la famille l'e-mail d'accueil (textes de la page « E-mail d'accueil ») avec le lien pour choisir son mot de passe ; vous pouvez le renvoyer si elle ne l'a pas reçu ou a oublié son mot de passe. Chaque ligne indique si la famille a choisi son mot de passe et quand l'élève s'est connecté pour la dernière fois. Quand l'élève arrête, cliquez « Fin d'inscription » : la demande est effacée automatiquement un an plus tard."
       >
         {enrolled === "error" && <InlineNotice tone="error">Les élèves inscrits n&apos;ont pas pu être chargés. Rechargez la page.</InlineNotice>}
+        {Array.isArray(enrolled) && accountSummary(enrolled) && <p className="mb-3 text-sm font-semibold">{accountSummary(enrolled)}</p>}
         {Array.isArray(enrolled) && enrolled.length > 0 && (
           <ul className="divide-y divide-ms-line rounded-xl border border-ms-line">
             {enrolled.map((r) => (

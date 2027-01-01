@@ -51,6 +51,8 @@ export async function POST(req: NextRequest) {
 
     const { error: updateError } = await admin.auth.admin.updateUserById(data.user.id, {
       password: parsed.value.password,
+      // Date du choix du mot de passe : l'admin voit quels comptes sont activés (Élèves inscrits, lib/accountStatus).
+      app_metadata: { password_set_at: new Date().toISOString() },
     });
     if (updateError) {
       console.error("[password reset] mise à jour impossible :", updateError.message);

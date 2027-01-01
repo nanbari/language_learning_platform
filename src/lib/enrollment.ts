@@ -17,6 +17,7 @@
  * dans les routes serveur.
  */
 import { normaliseEmail } from "@/lib/account";
+import type { AccountStatus } from "@/lib/accountStatus";
 import { ARABIC_ALPHABET } from "@/data/arabicAlphabet";
 
 export const MIN_CHILD_AGE = 4;
@@ -165,6 +166,8 @@ export interface EnrollmentRow {
   student_id: string | null;
   /** Dernier envoi de l'e-mail d'accueil (null : jamais) ; absent si le suivi n'est pas installé (migration 2027-01-01). */
   welcome_sent_at?: string | null;
+  /** Inscrits : état du compte (mot de passe choisi, dernière connexion) ; absent s'il n'a pas pu être lu. */
+  account?: AccountStatus;
 }
 
 type ParseResult = { ok: true; value: EnrollmentInput } | { ok: false; error: string };

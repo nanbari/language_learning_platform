@@ -9,6 +9,7 @@ import { emailConfigured, sendEmail } from "@/server/email";
 import { loadInvitationTexts } from "@/server/emailTemplates";
 import { renderInvitationEmail } from "@/lib/invitationEmail";
 import { loadClassForEmail, type ClassForEmail } from "@/server/emailRecipients";
+import { loadAccountStatuses } from "@/server/accountStatus";
 import { MAX_MEMBERS } from "@/lib/classes";
 
 const COLUMNS = "id, parent_name, email, phone, child_name, child_age, level, letters, known_letters, letter_forms, known_letter_forms, vocabulary, vocabulary_domains, vocabulary_other, status, created_at, handled_at, ended_at, student_id";
@@ -42,8 +43,26 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     pending: (pending.data ?? []) as EnrollmentRow[],
-    enrolled: await withWelcome((enrolled.data ?? []) as EnrollmentRow[]),
+    enrolled: await withAccounts(await withWelcome((enrolled.data ?? []) as EnrollmentRow[])),
     closed: (closed.data ?? []) as EnrollmentRow[],
+  });
+}
+
+/**
+ * Ajoute aux inscrits l'état de leur compte (mot de passe choisi, dernière
+ * connexion), lu dans Supabase Auth. Frère ou sœur rattaché : état du compte
+ * famille, dont il partage l'adresse et le mot de passe.
+ */
+async function withAccounts(rows: EnrollmentRow[]): Promise<EnrollmentRow[]> {
+  const studentIds = rows.map((r) => r.student_id).filter((id): id is string => !!id);
+  if (!studentIds.length) return rows;
+  const { data, error } = await supabaseAdmin().from("users").select("id, family_account_id").in("id", studentIds);
+  if (error) { console.error("[enrollments] comptes élèves illisibles :", error.message); return rows; }
+  const holderOf = new Map(((data ?? []) as { id: string; family_account_id?: string | null }[]).map((u) => [u.id, u.family_account_id ?? u.id]));
+  const statuses = await loadAccountStatuses([...new Set(holderOf.values())]);
+  return rows.map((r) => {
+    const status = r.student_id ? statuses.get(holderOf.get(r.student_id) ?? "") : undefined;
+    return status ? { ...r, account: status } : r;
   });
 }
 

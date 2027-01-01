@@ -66,12 +66,14 @@ export class FakeDb {
   smtp = true;
   /** Adresses invitées dont le compte n'est pas encore activé (mot de passe pas encore choisi). */
   invited = new Set<string>();
+  /** Infos Supabase Auth par identifiant (dates de connexion, app_metadata), rendues par auth.admin.listUsers. */
+  authInfo = new Map<string, Row>();
   /** Comptes Auth qui ont un mot de passe (e-mail → id et mot de passe), pour signInWithPassword. */
   passwords = new Map<string, { id: string; password: string }>();
   private failures: { table: string; op: Op; error: DbError }[] = [];
   private nextId = 1;
 
-  reset() { this.tables.clear(); this.pokes = []; this.failures = []; this.nextId = 1; this.authLinks = true; this.rateLimitFunction = true; this.rateHits = new Map(); this.authUsers = new Map(); this.invitations = []; this.smtp = true; this.passwords = new Map(); this.invited = new Set(); }
+  reset() { this.tables.clear(); this.pokes = []; this.failures = []; this.nextId = 1; this.authLinks = true; this.rateLimitFunction = true; this.rateHits = new Map(); this.authUsers = new Map(); this.invitations = []; this.smtp = true; this.passwords = new Map(); this.invited = new Set(); this.authInfo = new Map(); }
   createAuthUser(email: string): string {
     const id = `00000000-0000-4000-9000-${String(this.authUsers.size + 1).padStart(12, "0")}`;
     this.authUsers.set(email, id);
@@ -243,6 +245,18 @@ export function fakeClient(db: FakeDb) {
         createUser: async ({ email }: { email: string; email_confirm?: boolean; user_metadata?: Row }) => {
           if (db.authUsers.has(email)) return { data: { user: null }, error: { status: 422, message: "A user with this email address has already been registered" } };
           return { data: { user: { id: db.createAuthUser(email), email } }, error: null };
+        },
+        listUsers: async ({ page = 1, perPage = 50 }: { page?: number; perPage?: number } = {}) => {
+          const all = [...db.authUsers].map(([email, id]) => ({ id, email, email_confirmed_at: db.invited.has(email) ? null : "2026-01-01T00:00:00Z", last_sign_in_at: null, app_metadata: {}, ...db.authInfo.get(id) }));
+          return { data: { users: all.slice((page - 1) * perPage, page * perPage) }, error: null };
+        },
+        updateUserById: async (id: string, attrs: { password?: string; app_metadata?: Row }) => {
+          const email = [...db.authUsers].find(([, uid]) => uid === id)?.[0];
+          if (!email) return { data: { user: null }, error: { message: "User not found" } };
+          db.invited.delete(email);
+          const info = db.authInfo.get(id) ?? {};
+          db.authInfo.set(id, { ...info, app_metadata: { ...(info.app_metadata as Row | undefined), ...attrs.app_metadata } });
+          return { data: { user: { id, email } }, error: null };
         },
         deleteUser: async (id: string) => {
           for (const [email, uid] of db.authUsers) if (uid === id) { db.authUsers.delete(email); db.invited.delete(email); }

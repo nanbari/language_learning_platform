@@ -147,6 +147,18 @@ describe("« Envoyer l'e-mail d'accueil » à un enfant inscrit", () => {
     expect(list.enrolled.find((r) => r.id === NEW)!.welcome_sent_at).toBeTruthy();
   });
 
+  it("la liste des inscrits dit si le mot de passe est choisi et quand l'élève s'est connecté", async () => {
+    await enroll();
+    type List = { enrolled: { id: string; account?: { state: string; lastLogin?: string } }[] };
+    const list = async () => (await json(await enrollmentsGet(await request("GET", "/api/admin/enrollments", { as: M }))) as unknown as List).enrolled.find((r) => r.id === NEW)!;
+    expect((await list()).account).toEqual({ state: "waiting" });
+
+    const id = db.authUsers.get("lea@example.be")!;
+    db.invited.delete("lea@example.be");
+    db.authInfo.set(id, { app_metadata: { password_set_at: "2027-01-02T10:00:00Z" }, last_sign_in_at: "2027-01-04T18:00:00Z" });
+    expect((await list()).account).toEqual({ state: "active", lastLogin: "2027-01-04T18:00:00Z" });
+  });
+
   it("jamais envoyé : la liste des inscrits le dit", async () => {
     await enroll();
     const list = await json(await enrollmentsGet(await request("GET", "/api/admin/enrollments", { as: M }))) as unknown as { enrolled: { id: string; welcome_sent_at: string | null }[] };
